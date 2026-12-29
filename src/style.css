@@ -1,0 +1,497 @@
+/* Dark, translucent look with rounded cards and a #61D6FF accent. */
+window.moji,
+window.moji.background {
+  background: transparent;
+  box-shadow: none;
+}
+
+.shell {
+  /* Fills the window: the compositor draws the border and rounds the corners. */
+  background-color: rgba(16, 21, 29, 0.91);
+  padding: 16px;
+  color: #F1F1EC;
+  font-family: "MonaspiceNe Nerd Font", "Monaspace Neon", monospace;
+  font-size: 14px;
+}
+
+.title { font-size: 15px; font-weight: 700; }
+.dim { color: rgba(241, 241, 236, 0.69); font-size: 13px; }
+.small { font-size: 12px; }
+
+button.tab {
+  min-height: 40px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.063);
+  background-image: none;
+  color: #F1F1EC;
+  border: none;
+  box-shadow: none;
+}
+button.tab:hover { background: rgba(255, 255, 255, 0.11); }
+button.tab:checked { background: #61D6FF; color: #08090a; font-weight: 700; }
+
+.card {
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.094);
+  padding: 14px;
+}
+
+.chip, button.chip {
+  min-height: 38px;
+  min-width: 30px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  color: #F1F1EC;
+  font-size: 13px;
+  padding: 0 6px;
+}
+button.chip:hover { background: rgba(255, 255, 255, 0.12); }
+.chip.on, button.chip.on { background: #61D6FF; color: #08090a; font-weight: 700; }
+/* Switched off, still readable: #B4B4AE is at least 4.5:1 on the tile (see `contrast` test). */
+.chip.off { color: #B4B4AE; }
+
+.ok { color: #86D993; }
+.low { color: #D89B6A; }
+.bad { color: #FF8A80; }
+.warn { color: #E8B07E; }
+.accent { color: #61D6FF; }
+
+button.primary {
+  min-height: 44px;
+  border-radius: 12px;
+  background: #61D6FF;
+  background-image: none;
+  color: #08090a;
+  font-weight: 700;
+  border: none;
+  box-shadow: none;
+}
+/* Greyed out, but the text stays readable: #B4B4AE on the darkest grey is at least 5:1
+   (even with a white desktop behind the translucent window). */
+button.primary:disabled { background: rgba(255, 255, 255, 0.05); color: #B4B4AE; }
+button.primary.wide { padding: 0 44px; min-height: 42px; }
+
+.cmd {
+  font-family: monospace;
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 8px;
+  padding: 8px;
+  color: #F1F1EC;
+}
+
+.sep { background: rgba(255, 255, 255, 0.08); min-height: 1px; }
+
+scrolledwindow, viewport, scrolledwindow > viewport { background: transparent; }
+
+/* Colour dots of the headset lighting. */
+button.dot {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+button.dot:hover { background: rgba(255, 255, 255, 0.08); border-radius: 50%; }
+
+/* Vertical equalizer sliders. */
+scale trough { background: rgba(255, 255, 255, 0.14); border-radius: 3px; min-height: 6px; min-width: 6px; }
+scale.vertical trough { min-height: 0; }
+scale.horizontal trough { min-width: 0; }
+scale highlight { background: #61D6FF; }
+scale slider { background: #F1F1EC; min-width: 16px; min-height: 16px; border-radius: 50%; }
+
+/* "Miš" tab (step 4b). */
+button.bt {
+  min-height: 42px;
+  padding: 0 20px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  color: #F1F1EC;
+}
+button.bt:hover { background: rgba(255, 255, 255, 0.13); }
+button.bt:disabled { background: rgba(255, 255, 255, 0.05); color: #B4B4AE; }
+
+/* No extra fading of disabled buttons by the theme (it would drop the contrast below 4.5:1). */
+.shell button:disabled,
+.shell button:disabled label,
+.shell dropdown:disabled,
+.shell dropdown:disabled > button { filter: none; opacity: 1; }
+.shell button.chip:disabled,
+.shell dropdown:disabled > button { color: #B4B4AE; background: rgba(255, 255, 255, 0.05); }
+
+button.chip.ptile { min-height: 40px; padding: 2px 4px; }
+button.chip.level { min-height: 66px; border-radius: 12px; padding: 4px; }
+button.chip.off .tilebig { color: #B4B4AE; }
+button.chip.off { background: rgba(255, 255, 255, 0.03); }
+button.chip.on, button.chip.on.off { background: #61D6FF; color: #08090a; }
+button.chip.on .tilebig { color: #08090a; }
+/* DPI levels: blue = active on the mouse, white frame = the level open below. */
+button.chip.level.active { background: #61D6FF; color: #08090a; }
+button.chip.level.active .tilebig { color: #08090a; }
+button.chip.level.open { box-shadow: inset 0 0 0 2px #F1F1EC; }
+.tilebig { font-weight: 700; font-size: 15px; }
+button.chip.level .tilebig { font-size: 16px; }
+.tilesmall { font-size: 11px; opacity: 0.8; }
+/* "isključena" on a level tile: full colour, no fading. */
+button.chip.off .tilesmall { opacity: 1; color: #B4B4AE; }
+button.chip.on .tilesmall, button.chip.level.active .tilesmall { color: #08090a; }
+
+/* Dropdown lists and the colour picker open in their own popup or window: same font there. */
+popover, popover label, popover button, popover entry, popover text,
+colorchooser, colorchooser *,
+window.dialog, window.dialog label, window.dialog button, window.dialog entry, window.dialog text {
+  font-family: "MonaspiceNe Nerd Font", "Monaspace Neon", monospace;
+}
+popover label, popover button { font-size: 13px; }
+/* The checkmark next to the current choice in the button list (drawn by the app). */
+.ddcheck { color: #61D6FF; }
+
+.levelbox { border-radius: 12px; background: rgba(0, 0, 0, 0.19); padding: 12px 14px; }
+
+.mis switch {
+  background: rgba(255, 255, 255, 0.165);
+  background-image: none;
+  border: none;
+  box-shadow: none;
+}
+.mis switch:checked { background: #61D6FF; }
+.mis switch slider { background: #F1F1EC; box-shadow: none; border: none; }
+.mis switch:checked slider { background: #08090a; }
+.mis switch:disabled { opacity: 0.4; }
+
+.mis dropdown > button {
+  min-height: 36px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.hs dropdown > button {
+  min-height: 36px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+/* Equalizer: no fill from the bottom; the blue part from 0 is drawn by the app. */
+scale.eq highlight { background: none; }
+scale.eq { padding-left: 0; padding-right: 0; }
+
+/* One-line success message floating over the bottom of the page. */
+.toast {
+  background: rgba(16, 21, 29, 0.96);
+  border: 1px solid rgba(134, 217, 147, 0.45);
+  border-radius: 12px;
+  padding: 8px 16px;
+  color: #86D993;
+  font-size: 13px;
+}
+
+/* Confirmation dialogs: the app's font, colours and blue. */
+dialog.moji, dialog.moji label, dialog.moji button {
+  font-family: "MonaspiceNe Nerd Font", "Monaspace Neon", monospace;
+}
+dialog.moji sheet, dialog.moji .dialog-contents { background-color: rgb(22, 28, 38); color: #F1F1EC; }
+dialog.moji .heading, dialog.moji .title-2 { font-size: 16px; font-weight: 700; }
+dialog.moji .body, dialog.moji .dlg-line { font-size: 13px; }
+dialog.moji button.suggested-action { background: #61D6FF; background-image: none; color: #08090a; }
+dialog.moji button.suggested-action:hover { background: #8AE2FF; }
+dialog.moji.w480 sheet, dialog.moji.w480 floating-sheet > sheet { min-width: 480px; }
+dialog.moji .path { font-size: 12px; color: #61D6FF; }
+dialog.moji .capture { font-size: 18px; font-weight: 700; color: #61D6FF; }
+
+/* Narrow window: smaller tiles and buttons so five levels fit in 400 px. */
+.narrow button.chip.level { padding: 2px 0; }
+.narrow button.chip.level .tilebig { font-size: 14px; }
+.narrow button.bt { padding: 0 12px; }
+.narrow button.chip { padding: 0 2px; }
+.narrow .eqval { font-size: 11px; }
+.narrow button.primary { padding: 0 14px; }
+
+/* ---- Step 4f: bar with icons, drawings, icon buttons (izgled/mis.png, slusalice.png). ---- */
+.shell { padding: 14px 18px 14px 14px; }
+.shell.narrow { padding: 12px; }
+.rail { padding-right: 14px; border-right: 1px solid rgba(255, 255, 255, 0.07); }
+.narrow .rail { padding: 0 0 10px 0; border-right: none; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+
+button.railb {
+  min-width: 52px;
+  min-height: 52px;
+  padding: 0;
+  border-radius: 14px;
+  background: none;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  color: rgba(241, 241, 236, 0.78);
+}
+.narrow button.railb { min-width: 46px; min-height: 46px; }
+button.railb:hover { background: rgba(255, 255, 255, 0.08); color: #F1F1EC; }
+button.railb:checked { background: #61D6FF; color: #08090a; }
+.shell button.railb:disabled { background: none; color: rgba(241, 241, 236, 0.35); }
+
+/* Focus is always visible when moving with the keyboard. */
+.shell button:focus-visible,
+.shell menubutton > button:focus-visible,
+.shell dropdown > button:focus-visible,
+.shell colordialogbutton > button:focus-visible,
+.shell spinbutton:focus-within,
+.shell scale:focus-visible,
+.dpiscale:focus-visible {
+  outline: 2px solid #61D6FF;
+  outline-offset: 2px;
+}
+.dpiscale { border-radius: 12px; }
+
+/* Profile and zone circles: just the drawn circle. */
+button.pcircle {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 999px;
+  background: none;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+}
+button.pcircle:hover { background: rgba(255, 255, 255, 0.07); }
+
+/* Button tiles around the mouse. */
+menubutton.tile > button {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: rgba(22, 28, 38, 0.92);
+  background-image: none;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: none;
+  color: #F1F1EC;
+}
+menubutton.tile > button:hover { background: rgba(40, 48, 60, 0.95); }
+menubutton.tile > button:checked { border-color: #61D6FF; color: #61D6FF; }
+.tiletext { font-size: 12px; font-weight: 700; }
+.glabel { color: rgba(241, 241, 236, 0.69); font-size: 14px; }
+.narrow .glabel { font-size: 12px; }
+popover.actionlist list { background: none; }
+popover.actionlist row { padding: 6px 10px; border-radius: 8px; }
+popover.actionlist row:focus-visible { outline: 2px solid #61D6FF; outline-offset: -2px; }
+
+/* Icon buttons: effects, presets, DPI level, cross and check. */
+button.ib {
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.06);
+  background-image: none;
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: #F1F1EC;
+}
+button.ib:hover { background: rgba(255, 255, 255, 0.11); }
+button.ib.on { border: 2px solid #61D6FF; color: #61D6FF; background: rgba(97, 214, 255, 0.08); }
+.shell button.ib:disabled { background: rgba(255, 255, 255, 0.03); color: #8E8E88; }
+.shell button.ib.on:disabled { color: #61D6FF; border-color: rgba(97, 214, 255, 0.6); }
+button.ib.big { min-width: 64px; min-height: 52px; border-radius: 14px; padding: 0 16px; }
+button.ib.primaryi { background: #61D6FF; color: #08090a; }
+button.ib.primaryi:hover { background: #8AE2FF; }
+.shell button.ib.primaryi:disabled { background: rgba(97, 214, 255, 0.35); color: #08090a; }
+.count { font-weight: 700; font-size: 16px; color: #08090a; }
+button.preset { min-width: 64px; min-height: 52px; border-radius: 14px; }
+.narrow button.preset { min-width: 48px; min-height: 46px; }
+
+/* DPI card. */
+.dpicard { padding: 10px 18px 10px 14px; border-radius: 18px; }
+spinbutton.dpispin {
+  min-height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  border: none;
+  box-shadow: none;
+  color: #F1F1EC;
+  font-weight: 700;
+}
+spinbutton.dpispin > text { min-width: 0; padding: 0 6px; }
+spinbutton.dpispin > button { min-width: 30px; min-height: 30px; padding: 0; background: none; border: none; box-shadow: none; }
+#level-row button.ib { min-width: 36px; min-height: 36px; }
+
+/* Report rate: bolt and number, the number opens the choice. */
+.rate { color: rgba(241, 241, 236, 0.78); }
+.rate dropdown > button, .mis .rate dropdown > button {
+  background: none;
+  min-height: 32px;
+  padding: 0 4px;
+  font-weight: 700;
+  font-size: 15px;
+  color: #F1F1EC;
+}
+.rate dropdown > button:hover { background: rgba(255, 255, 255, 0.08); }
+.ratenum { font-weight: 700; font-size: 15px; color: #F1F1EC; }
+
+/* Colour buttons as round swatches. */
+colordialogbutton.round > button {
+  padding: 3px;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 999px;
+  background: none;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+}
+colordialogbutton.round > button:hover { background: rgba(255, 255, 255, 0.1); }
+colordialogbutton.round colorswatch,
+colordialogbutton.round colorswatch > overlay {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 999px;
+  box-shadow: none;
+}
+.shell colordialogbutton.round:disabled colorswatch { opacity: 0.45; }
+
+/* Headset tiles, battery, equalizer. */
+.hstile { padding: 10px 12px; border-radius: 16px; background: rgba(22, 28, 38, 0.82); }
+button.chip.tchip { min-height: 34px; min-width: 30px; padding: 0 4px; background: none; font-weight: 700; font-size: 14px; }
+button.chip.tchip:hover { background: rgba(255, 255, 255, 0.08); }
+button.chip.tchip.on { background: #61D6FF; color: #08090a; }
+.shell button.chip.tchip:disabled { background: none; }
+.shell button.chip.tchip.on:disabled { background: rgba(97, 214, 255, 0.45); color: #08090a; }
+.num { font-weight: 700; font-size: 15px; }
+.battery { font-weight: 700; font-size: 16px; }
+.battery.ok { color: #86D993; }
+.battery.low { color: #D89B6A; }
+.battery.bad { color: #FF8A80; }
+.battery.dim { color: rgba(241, 241, 236, 0.69); }
+scale.eq slider { min-width: 22px; min-height: 22px; }
+scale.eq.nz slider { background: #61D6FF; }
+.shell scale:disabled slider { background: #6C6C68; }
+.shell scale:disabled highlight { background: rgba(97, 214, 255, 0.35); }
+button.ib.railb { background: none; border: none; min-width: 52px; min-height: 52px; border-radius: 14px; }
+button.ib.railb:hover { background: rgba(255, 255, 255, 0.08); }
+.narrow button.ib.railb { min-width: 46px; min-height: 46px; }
+.hstile button.ib { min-width: 36px; min-height: 36px; }
+.narrow .dpicard { padding: 10px; }
+.narrow #level-row button.ib { min-width: 34px; min-height: 34px; }
+.narrow spinbutton.dpispin > button { min-width: 26px; }
+.shell button.pcircle:disabled { opacity: 0.4; }
+/* 4g: values not on libratbag's list */
+spinbutton.dpispin.special text { color: #E8B07E; }
+button.ib.unlock { color: #E8B07E; padding: 0 10px; border: 1px dashed alpha(#E8B07E, 0.7); border-radius: 18px; }
+
+/* 4h: the confirmation window (izgled/potvrda.png) */
+dialog.confirm sheet, dialog.confirm floating-sheet > sheet {
+  background-color: rgba(24, 29, 38, 0.97);
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+dialog.confirm .cbody { margin: 24px 24px 22px 24px; }
+dialog.confirm .chead { margin-bottom: 2px; }
+dialog.confirm .ctile {
+  background-color: rgba(255, 255, 255, 0.07);
+  border-radius: 18px;
+  padding: 16px;
+  color: #F1F1EC;
+}
+dialog.confirm .carrow { color: #8A9099; font-size: 22px; }
+dialog.confirm .carrow.small { font-size: 18px; }
+dialog.confirm .cnotice {
+  background-color: rgba(232, 176, 126, 0.10);
+  border-radius: 16px;
+  padding: 14px 16px;
+  color: #E8B07E;
+}
+dialog.confirm .cnotice.bad { background-color: rgba(255, 138, 128, 0.10); color: #FF8A80; }
+dialog.confirm .cnotice label { font-size: 13px; }
+dialog.confirm list.clist {
+  background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 20px;
+  padding: 4px 18px;
+}
+dialog.confirm list.clist > row { padding: 14px 0; background: none; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+dialog.confirm list.clist > row:last-child { border-bottom: none; }
+dialog.confirm list.clist > row:focus-visible { outline: 2px solid #61D6FF; outline-offset: -2px; border-radius: 12px; }
+dialog.confirm .crow { color: #C9CCD0; }
+dialog.confirm .cname { font-size: 14px; color: #D8DAD6; }
+dialog.confirm .cgroup { margin-top: 4px; }
+dialog.confirm .cnum.cold { font-size: 17px; font-weight: 700; color: #9AA0A8; }
+dialog.confirm .cnum.cnew { font-size: 24px; font-weight: 800; color: #61D6FF; }
+dialog.confirm .ctext.cold { font-size: 13px; color: #9AA0A8; }
+dialog.confirm .ctext.cnew { font-size: 15px; font-weight: 700; color: #61D6FF; }
+dialog.confirm .cval { border-radius: 12px; padding: 7px; }
+dialog.confirm .cval.cold { background-color: rgba(255, 255, 255, 0.07); color: #9AA0A8; }
+dialog.confirm .cval.cnew { border: 2px solid #61D6FF; color: #61D6FF; padding: 8px; }
+dialog.confirm .cwarnline { color: #E8B07E; font-size: 13px; }
+dialog.confirm .cbuttons button { min-height: 52px; border-radius: 18px; }
+dialog.confirm button.ccancel { min-width: 76px; background-color: rgba(255, 255, 255, 0.08); color: #F1F1EC; }
+dialog.confirm button.ccancel:hover { background-color: rgba(255, 255, 255, 0.14); }
+dialog.confirm button.cok { background-color: #61D6FF; background-image: none; color: #08090A; font-size: 17px; font-weight: 800; }
+dialog.confirm button.cok:hover { background-color: #8AE2FF; }
+dialog.confirm button:focus-visible { outline: 2px solid #F1F1EC; outline-offset: 2px; }
+.narrow dialog.confirm .cbody, dialog.confirm.narrow .cbody { margin: 16px; }
+
+/* 4i */
+dialog.confirm .cfade {
+  background-image: linear-gradient(to bottom, rgba(24, 29, 38, 0), rgba(24, 29, 38, 0.97));
+}
+dialog.confirm .ceq.cold { color: #9AA0A8; }
+dialog.confirm .ceq.cnew { color: #61D6FF; }
+
+/* 4i: tooltips, popovers and the colour picker in the app's font, background and blue */
+tooltip, tooltip label {
+  font-family: "MonaspiceNe Nerd Font", "Monaspace Neon", monospace;
+  font-size: 12px;
+}
+tooltip { background-color: rgba(16, 21, 29, 0.97); color: #F1F1EC; border-radius: 10px; }
+popover > contents, popover > arrow {
+  background-color: rgb(24, 29, 38);
+  color: #F1F1EC;
+}
+popover.actionlist row:hover { background-color: rgba(97, 214, 255, 0.12); }
+popover.actionlist row:selected, popover.actionlist row:active { background-color: rgba(97, 214, 255, 0.22); }
+popover.actionlist .ddcheck { color: #61D6FF; }
+popover.actionlist row.group { border-top: 1px solid rgba(255, 255, 255, 0.08); margin-top: 4px; }
+popover.actionlist .grouphead { font-weight: 700; color: #9AA0A8; }
+popover.actionlist .grouparrow { color: #61D6FF; font-weight: 700; }
+popover.actionlist row.keyrow { padding-left: 38px; }
+window.dialog, window.dialog .dialog-contents, colorchooser { background-color: rgb(24, 29, 38); color: #F1F1EC; }
+window.dialog headerbar { background-color: rgb(24, 29, 38); }
+window.dialog button.suggested-action, window.dialog button.default {
+  background: #61D6FF; background-image: none; color: #08090a;
+}
+window.dialog button.suggested-action:hover { background: #8AE2FF; }
+colorchooser colorswatch:selected, colorchooser colorswatch:focus-visible { outline: 2px solid #61D6FF; outline-offset: 2px; }
+window.dialog scale highlight, window.dialog check:checked { background-color: #61D6FF; color: #08090a; }
+.sameprofile { padding: 12px 16px; }
+.tiletext.small { font-size: 10px; }
+.tiletext.tiny { font-size: 9px; }
+button.chip.tchip { min-width: 0; padding: 0 2px; }
+
+/* The edge of the window belongs to the scroll bar, so it never lies over a control. */
+.shell { padding-right: 0; }
+.shell.narrow { padding-right: 0; }
+.shell.narrow .rail { margin-right: 12px; }
+.mis > box, .mis > label, .hs > box, .mis > overlay > scrolledwindow > viewport > box, .hs > overlay > scrolledwindow > viewport > box { margin-right: 18px; }
+.narrow .mis > box, .narrow .mis > label, .narrow .hs > box, .narrow .mis > overlay > scrolledwindow > viewport > box, .narrow .hs > overlay > scrolledwindow > viewport > box { margin-right: 12px; }
+.mis scrollbar.vertical, .hs scrollbar.vertical { padding: 0; border: none; }
+.mis scrollbar.vertical > range > trough, .hs scrollbar.vertical > range > trough { margin: 6px 2px; }
+.mis scrollbar.vertical slider, .hs scrollbar.vertical slider { min-width: 6px; border-width: 2px; margin: -2px; }
+
+/* The thicker border of a chosen button must not make the row taller. */
+#level-row button.ib.on { min-width: 34px; min-height: 34px; }
+.narrow #level-row button.ib.on { min-width: 32px; min-height: 32px; }

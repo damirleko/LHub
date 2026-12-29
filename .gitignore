@@ -1,0 +1,5 @@
+/target/
+/shots/
+# Design pictures (local only); the SVG drawings and icons are part of the program.
+/izgled/*.png
+*.bak*

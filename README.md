@@ -1,0 +1,61 @@
+# G502&G733
+
+A GTK4/libadwaita app ("Moji uređaji") for the Logitech G502 HERO mouse and G733 headset on Linux,
+in place of G HUB. Written in Rust, made for Omarchy (Arch, Hyprland). The interface is in Croatian.
+
+## What it does
+
+- **G502 HERO:** DPI levels, report rate, buttons, lighting and the 5 on-board profiles.
+- **G733:** 10-band equalizer, sidetone, lighting, auto power-off and battery level.
+- Mouse changes are written only after "Primijeni". A first copy of the settings is saved before
+  the first write and can be restored.
+
+## Requirements
+
+- Rust, GTK 4, libadwaita and librsvg
+- `libratbag` (ratbagd) for the mouse, `headsetcontrol` for the headset battery
+
+## Build and run
+
+```bash
+cargo build --locked
+target/debug/moji-uredjaji
+```
+
+Without real devices:
+
+```bash
+MOJI_UREDJAJI_DEMO_SLUSALICE=1 target/debug/moji-uredjaji --demo-mis
+```
+
+## Install for the current user
+
+```bash
+mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/scalable/apps
+ln -sfn "$PWD/target/debug/moji-uredjaji" ~/.local/bin/moji-uredjaji
+cp data/*.desktop ~/.local/share/applications/
+cp data/*.svg ~/.local/share/icons/hicolor/scalable/apps/
+```
+
+The app reads the active profile and DPI level straight from the mouse. That needs access to its
+hidraw device:
+
+```bash
+sudo cp data/70-moji-uredjaji-mis.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
+## Tests
+
+```bash
+cargo test --locked
+```
+
+The tests use fake devices. The window checks need a display and are skipped without one.
+`real_mouse_read` is ignored by default; it only reads the connected mouse.
+
+## Limits
+
+- DPI values 1050, 2950, 4750, 7050 and 6400 are locked until unlocked by hand: libratbag cannot
+  write them back once they are changed.
+- No firmware updates, macros or per-game profiles.

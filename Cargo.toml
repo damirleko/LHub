@@ -1,0 +1,21 @@
+[package]
+name = "moji-uredjaji"
+version = "0.1.0"
+edition = "2021"
+description = "Moji uređaji - settings for a Logitech G502 HERO mouse and G733 headset (via ratbagd and headsetcontrol)"
+
+[lib]
+name = "moji_uredjaji"
+path = "src/lib.rs"
+
+[[bin]]
+name = "moji-uredjaji"
+path = "src/main.rs"
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+libc = "0.2"
