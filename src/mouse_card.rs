@@ -20,7 +20,7 @@ use lhub::keys::{self, Captured, Mods};
 use lhub::labels;
 use lhub::levels;
 use lhub::confirm::{self, Device};
-use lhub::mouse::{self, BusError, Dpi, LedMode, Mapping, Mouse, MouseStatus, Profile, Resolution, SystemBus};
+use lhub::mouse::{self, Dpi, LedMode, Mapping, Mouse, MouseStatus, Profile, Resolution, SystemBus};
 use lhub::onboard::{self, Live, LiveMouse};
 
 use crate::svg::{self, set_tip};
@@ -28,7 +28,6 @@ use crate::view::{self, clear, fill_looks, text_label};
 use crate::confirm_view;
 use crate::Ui;
 
-const SPECIAL: u32 = 1 << 30;
 /// Last entry of every button list: catch any key or combination.
 const OTHER_KEY: &str = "Druga tipka…";
 /// Button tile around the drawing (px).
@@ -403,10 +402,7 @@ pub fn demo_shown_profile() -> u32 {
 pub fn read_mouse_now() -> MouseStatus {
     match SystemBus::connect() {
         Ok(bus) => mouse::read_mouse(&bus),
-        Err(BusError::NoBus(e)) | Err(BusError::Call(e)) => {
-            MouseStatus::ServiceUnavailable(format!("Sistemska sabirnica nije dostupna: {e}"))
-        }
-        Err(BusError::ServiceMissing) => MouseStatus::ServiceUnavailable("Usluga ratbagd ne radi.".into()),
+        Err(e) => MouseStatus::unavailable(e),
     }
 }
 
@@ -709,7 +705,7 @@ fn shown(ui: &Ui) -> Option<Profile> {
 fn action_options() -> Vec<Mapping> {
     let mut v: Vec<Mapping> = (1..=5).map(Mapping::Button).collect();
     for s in [1, 9, 10, 7, 11, 12, 13, 2, 3, 4, 5, 17] {
-        v.push(Mapping::Special(SPECIAL + s));
+        v.push(Mapping::Special(mouse::SPECIAL_BASE + s));
     }
     for k in [1, 28, 57, 15, 14, 113, 114, 115, 164, 163, 165] {
         v.push(Mapping::Key(k));
@@ -1107,7 +1103,7 @@ fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Mapping]) -> T
         while let Some(r) = c {
             // The group header has an arrow, not a check mark: never focus it here.
             let action = !r.has_css_class("group") && r.get_visible();
-            if action && r.first_child().and_then(|h| h.last_child()).map(|k| k.opacity() > 0.5).unwrap_or(false) {
+            if action && r.first_child().and_then(|h| h.last_child()).is_some_and(|k| k.opacity() > 0.5) {
                 let r = r.clone();
                 glib::idle_add_local_once(move || {
                     r.grab_focus();
@@ -1124,7 +1120,7 @@ fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Mapping]) -> T
         match kinds.get(i) {
             Some(RowKind::KeysHeader) => {
                 // Opens or closes the keyboard group; the list stays open.
-                let open = !key_rows.borrow().first().map(|r| r.get_visible()).unwrap_or(false);
+                let open = !key_rows.borrow().first().is_some_and(|r| r.get_visible());
                 for r in key_rows.borrow().iter() {
                     r.set_visible(open);
                 }
@@ -1764,7 +1760,8 @@ fn build_light(ui: &Rc<Ui>, p: &Profile, wide: bool) -> (gtk::Box, Option<LightC
     let ebox = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     ebox.set_valign(gtk::Align::Center);
     let mut effects = Vec::new();
-    for (mode, icon) in [(LedMode::Off, "off"), (LedMode::On, "sun"), (LedMode::Breathing, "wave"), (LedMode::Cycle, "cyc")] {
+    for mode in [LedMode::Off, LedMode::On, LedMode::Breathing, LedMode::Cycle] {
+        let icon = confirm::mode_icon(mode);
         let b = svg::icon_button(icon, 22, &labels::led_mode_text(mode));
         view::key(&b, &format!("led-mode-{icon}"));
         let u = ui.clone();
@@ -1909,7 +1906,7 @@ fn fill(ui: &Rc<Ui>, c: &Ctl, base: &Mouse, m: &Mouse, p: &Profile, live: &LiveS
         set_tip(&t.menu, &tile_tip(b));
         t.menu.set_sensitive(!busy);
         for (mapping, check) in &t.rows {
-            let on = mapping.as_ref().map(|x| edit::same_mapping(x, &b.mapping)).unwrap_or(false);
+            let on = mapping.as_ref().is_some_and(|x| edit::same_mapping(x, &b.mapping));
             check.set_opacity(if on { 1.0 } else { 0.0 });
         }
     }
@@ -2001,13 +1998,7 @@ fn fill_dpi(ui: &Rc<Ui>, c: &DpiCtl, base: &Mouse, p: &Profile, live: &LiveState
         return;
     };
     let current = levels::value(r);
-    let mut tags: Vec<&str> = vec![];
-    if r.active {
-        tags.push("aktivna");
-    }
-    if r.default {
-        tags.push("zadana");
-    }
+    let tags = levels::tags(r);
     let tail = if tags.is_empty() { String::new() } else { format!(" ({})", tags.join(", ")) };
     let is_locked = locked(ui, pi, r.index);
     let special_tip = levels::is_special(r).then(|| levels::special_tip(&r.dpi.label()));
@@ -2289,7 +2280,7 @@ pub fn on_discard(ui: &Rc<Ui>) {
 /// and default), then the confirmation. Nothing can be written in demo mode.
 pub fn demo_confirmation(ui: &Rc<Ui>) {
     let kind = DEMO_KIND.with(|k| k.borrow().clone());
-    let special = (1u32 << 30) + 13;
+    let special = mouse::SPECIAL_BASE + 13;
     let mut shown = 1;
     let base = ui.base.borrow().clone();
     if let Some(m) = ui.edited.borrow_mut().as_mut() {

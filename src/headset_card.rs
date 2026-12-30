@@ -204,8 +204,7 @@ fn page_seen(ui: &Ui) -> bool {
             .window
             .surface()
             .and_downcast::<gdk::Toplevel>()
-            .map(|t| !t.state().intersects(gdk::ToplevelState::MINIMIZED | gdk::ToplevelState::SUSPENDED))
-            .unwrap_or(true);
+            .is_none_or(|t| !t.state().intersects(gdk::ToplevelState::MINIMIZED | gdk::ToplevelState::SUSPENDED));
     page && seen
 }
 
@@ -612,7 +611,7 @@ fn remember_read(ui: &Ui) {
 /// Busy state without rebuilding anything (so focus is not lost while a write runs).
 fn update_busy(ui: &Rc<Ui>) {
     let busy = ui.headset_busy.get();
-    let first_copy = ui.backup_dir.as_ref().map(|d| g733::first_copy_path(d).exists()).unwrap_or(false);
+    let first_copy = ui.backup_dir.as_ref().is_some_and(|d| g733::first_copy_path(d).exists());
     ui.hs_restore.set_sensitive(!busy && first_copy && matches!(*ui.g733.borrow(), Some(Ok(_))));
 }
 

@@ -2,7 +2,7 @@
 
 use std::sync::RwLock;
 
-use crate::mouse::{LedMode, MacroEvent, Mapping};
+use crate::mouse::{LedMode, MacroEvent, Mapping, SPECIAL_BASE};
 
 /// Physical name of a G502 HERO button by ratbagd index.
 /// Estimated from the factory default mapping; not confirmed by pressing each button.
@@ -22,9 +22,6 @@ pub fn g502_button_name(index: u32) -> String {
         n => format!("Tipka {}", n + 1),
     }
 }
-
-/// ratbag special actions are encoded as (1 << 30) + n.
-const SPECIAL_BASE: u32 = 1 << 30;
 
 pub fn special_name(code: u32) -> String {
     let n = code.wrapping_sub(SPECIAL_BASE);

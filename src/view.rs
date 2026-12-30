@@ -316,7 +316,7 @@ pub fn alert(heading: &str, body: &str) -> adw::AlertDialog {
     d.add_css_class("moji");
     // About 480 px wide when the window has room for it (a narrow window keeps the default).
     d.connect_map(|d| {
-        let wide = d.root().map(|r| r.width() >= 560).unwrap_or(false);
+        let wide = d.root().is_some_and(|r| r.width() >= 560);
         if wide {
             d.add_css_class("w480");
         } else {

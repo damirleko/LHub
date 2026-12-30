@@ -62,10 +62,7 @@ pub fn set_enabled(p: &mut Profile, index: u32, on: bool) -> Result<(), &'static
     if on && r.disabled {
         // A switched-off level holds the smallest value (100): starting there would make the
         // mouse unusably slow, so it starts at 800 DPI (or the nearest value the mouse accepts).
-        let d = match r.dpi {
-            Dpi::Single(d) => d,
-            Dpi::Xy(x, _) => x,
-        };
+        let d = value(r);
         let smallest = r.supported.iter().copied().min().unwrap_or(100);
         if d <= smallest {
             let start = r.supported.iter().copied().filter(|v| *v >= ENABLED_START_DPI).min();
@@ -103,14 +100,18 @@ pub fn value(r: &Resolution) -> u32 {
     }
 }
 
+/// Is `dpi` on libratbag's list for this level? (Without a list the caller decides.)
+pub fn accepts(r: &Resolution, dpi: &Dpi) -> bool {
+    match dpi {
+        Dpi::Single(d) => r.supported.contains(d),
+        Dpi::Xy(x, y) => r.supported.contains(x) && r.supported.contains(y),
+    }
+}
+
 /// A value the mouse has but is not on libratbag's list (libratbag 0.18 accepts only listed
 /// values): once it is changed, it can never be set again, not by hand and not from the first copy.
 pub fn is_special(r: &Resolution) -> bool {
-    !r.supported.is_empty()
-        && match r.dpi {
-            Dpi::Single(d) => !r.supported.contains(&d),
-            Dpi::Xy(x, y) => !r.supported.contains(&x) || !r.supported.contains(&y),
-        }
+    !r.supported.is_empty() && !accepts(r, &r.dpi)
 }
 
 /// Tooltip of a special value.

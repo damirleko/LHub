@@ -269,10 +269,7 @@ impl Ui {
     }
 
     pub fn first_copy_exists(&self) -> bool {
-        self.backup_dir
-            .as_ref()
-            .map(|d| backup::first_copy_path(d).exists())
-            .unwrap_or(false)
+        self.backup_dir.as_ref().is_some_and(|d| backup::first_copy_path(d).exists())
     }
 }
 

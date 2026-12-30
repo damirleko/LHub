@@ -15,17 +15,19 @@ use std::time::Duration;
 
 use crate::art::{self, hex};
 use crate::backup;
+use crate::keys::MODIFIER_KEYS;
 use crate::labels;
-use crate::mouse::{self, iface, Dpi, LedMode, MacroEvent, Mapping, Mouse, MouseStatus, PropValue, RatbagBus};
+use crate::levels;
+use crate::mouse::{self, iface, Dpi, LedMode, MacroEvent, Mapping, Mouse, MouseStatus, PropValue, RatbagBus, Resolution};
 use crate::onboard::{self, Live, LiveMouse};
 
 /// Marks the profile and level the mouse really uses (from `onboard`), replacing ratbagd's
 /// `IsActive`. `None` (the mouse cannot be read directly) marks nothing as active.
 pub fn with_live(m: &mut Mouse, live: Option<Live>) {
     for p in &mut m.profiles {
-        p.active = live.map(|l| l.profile == p.index).unwrap_or(false);
+        p.active = live.is_some_and(|l| l.profile == p.index);
         for r in &mut p.resolutions {
-            r.active = live.map(|l| l.profile == p.index && l.level == r.index).unwrap_or(false);
+            r.active = live.is_some_and(|l| l.profile == p.index && l.level == r.index);
         }
     }
 }
@@ -89,9 +91,6 @@ impl ChangeLine {
     }
 }
 
-/// evdev codes of modifier keys (Ctrl, Shift, Alt, Super, AltGr).
-const MODIFIERS: [u32; 8] = [29, 42, 54, 56, 97, 100, 125, 126];
-
 /// Mappings that do the same thing: a key, or a macro that only taps that key.
 pub fn same_mapping(a: &Mapping, b: &Mapping) -> bool {
     a == b || tapped_key(a).is_some() && tapped_key(a) == tapped_key(b)
@@ -121,7 +120,7 @@ pub fn added_modifiers(expected: &Mapping, actual: &Mapping) -> Option<Vec<u32>>
     if !presses.contains(&key) {
         return None;
     }
-    let mods: Vec<u32> = presses.into_iter().filter(|k| *k != key && MODIFIERS.contains(k)).collect();
+    let mods: Vec<u32> = presses.into_iter().filter(|k| *k != key && MODIFIER_KEYS.contains(k)).collect();
     (!mods.is_empty()).then_some(mods)
 }
 
@@ -291,20 +290,14 @@ pub fn describe(op: &WriteOp, from: &Mouse) -> ChangeLine {
             res(*i).map(|r| r.dpi.label()).unwrap_or_else(unknown),
             dpi.label(),
         ),
-        WriteOp::ResolutionDefault { res: i, .. } => {
-            let old = p.and_then(|p| p.resolutions.iter().find(|r| r.default));
+        WriteOp::ResolutionDefault { res: i, .. } | WriteOp::ResolutionActive { res: i, .. } => {
+            let default = matches!(op, WriteOp::ResolutionDefault { .. });
+            let old = p.and_then(|p| p.resolutions.iter().find(|r| if default { r.default } else { r.active }));
+            let level = |r: &Resolution| format!("razina {} ({})", r.index + 1, r.dpi.label());
             (
-                "Zadana DPI razina".to_string(),
-                old.map(|r| format!("razina {} ({})", r.index + 1, r.dpi.label())).unwrap_or_else(unknown),
-                format!("razina {}{}", i + 1, res(*i).map(|r| format!(" ({})", r.dpi.label())).unwrap_or_default()),
-            )
-        }
-        WriteOp::ResolutionActive { res: i, .. } => {
-            let old = p.and_then(|p| p.resolutions.iter().find(|r| r.active));
-            (
-                "Aktivna DPI razina".to_string(),
-                old.map(|r| format!("razina {} ({})", r.index + 1, r.dpi.label())).unwrap_or_else(unknown),
-                format!("razina {}{}", i + 1, res(*i).map(|r| format!(" ({})", r.dpi.label())).unwrap_or_default()),
+                if default { "Zadana DPI razina" } else { "Aktivna DPI razina" }.to_string(),
+                old.map(level).unwrap_or_else(unknown),
+                res(*i).map(level).unwrap_or_else(|| format!("razina {}", i + 1)),
             )
         }
         WriteOp::ButtonMapping { button, mapping, .. } => (
@@ -378,12 +371,12 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
     for p in &edited.profiles {
         let t = labels::profile_title(p.index);
         let bp = base.profiles.iter().find(|b| b.index == p.index);
-        let buttons_changed = bp.map(|b| b.buttons != p.buttons).unwrap_or(true);
+        let buttons_changed = bp.is_none_or(|b| b.buttons != p.buttons);
         if buttons_changed && !p.buttons.iter().any(|b| b.mapping == Mapping::Button(1)) {
             errs.push(format!("{t}: nedostaje lijevi klik"));
         }
         if let Some(rate) = p.report_rate {
-            let changed = bp.map(|b| b.report_rate != p.report_rate).unwrap_or(true);
+            let changed = bp.is_none_or(|b| b.report_rate != p.report_rate);
             if changed && !p.report_rates.is_empty() && !p.report_rates.contains(&rate) {
                 errs.push(format!("{t}: miš ne prima {rate} Hz"));
             }
@@ -394,15 +387,11 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
         }
         for r in &enabled {
             let before = bp.and_then(|b| b.resolutions.iter().find(|x| x.index == r.index));
-            let changed = before.map(|b| b.dpi.label() != r.dpi.label() || b.disabled).unwrap_or(true);
+            let changed = before.is_none_or(|b| b.dpi.label() != r.dpi.label() || b.disabled);
             if !changed || r.supported.is_empty() {
                 continue;
             }
-            let ok = match r.dpi {
-                Dpi::Single(d) => r.supported.contains(&d),
-                Dpi::Xy(x, y) => r.supported.contains(&x) && r.supported.contains(&y),
-            };
-            if !ok {
+            if !levels::accepts(r, &r.dpi) {
                 errs.push(format!("{t}: miš ne prima {} DPI (razina {})", r.dpi.label(), r.index + 1));
             }
         }
@@ -426,7 +415,7 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
         }
         for b in &p.buttons {
             let before = bp.and_then(|x| x.buttons.iter().find(|y| y.index == b.index));
-            if before.map(|x| x.mapping == b.mapping).unwrap_or(false) {
+            if before.is_some_and(|x| x.mapping == b.mapping) {
                 continue;
             }
             if let Mapping::Macro(ev) = &b.mapping {
@@ -1012,12 +1001,7 @@ pub fn restore_plan(now: &Mouse, copy: &Mouse) -> (Vec<WriteOp>, Vec<String>) {
         if let WriteOp::ResolutionDpi { profile, res, dpi } = &op {
             let r = now.profiles.iter().find(|p| p.index == *profile).and_then(|p| p.resolutions.iter().find(|r| r.index == *res));
             if let Some(r) = r {
-                let accepted = r.supported.is_empty()
-                    || match dpi {
-                        Dpi::Single(d) => r.supported.contains(d),
-                        Dpi::Xy(x, y) => r.supported.contains(x) && r.supported.contains(y),
-                    };
-                if !accepted {
+                if !r.supported.is_empty() && !levels::accepts(r, dpi) {
                     let stays = if r.disabled { "ostaje isključena".to_string() } else { format!("ostaje {}", r.dpi.label()) };
                     if r.disabled {
                         stays_off.push((*profile, *res));

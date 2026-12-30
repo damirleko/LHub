@@ -21,7 +21,7 @@ use crate::hidpp::HidTransport;
 
 use crate::mouse::{
     self, BusError, Button, Dpi, Led, LedMode, MacroEvent, Mapping, Mouse, Profile, PropValue, PropertyBus,
-    Props, RatbagBus, Resolution, RATBAG_ROOT,
+    Props, RatbagBus, Resolution, RATBAG_ROOT, SPECIAL_BASE,
 };
 
 /// Things that can go wrong on purpose.
@@ -427,15 +427,7 @@ impl FakeRatbag {
                     continue;
                 }
                 let mut mapping = mouse::decode_mapping(Some(&strip_variants(&value)));
-                let single_key = match &mapping {
-                    Mapping::Key(k) => Some(*k),
-                    Mapping::Macro(ev) => match ev.as_slice() {
-                        [MacroEvent::Press(a), MacroEvent::Release(b)] if a == b => Some(*a),
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                if let (Some(modifier), Some(k)) = (faults.add_modifier_to_keys, single_key) {
+                if let (Some(modifier), Some(k)) = (faults.add_modifier_to_keys, crate::edit::tapped_key(&mapping)) {
                     mapping = Mapping::Macro(vec![
                         MacroEvent::Press(modifier),
                         MacroEvent::Press(k),
@@ -451,15 +443,7 @@ impl FakeRatbag {
                     continue;
                 }
                 match (name, unwrap(&value)) {
-                    ("Mode", PropValue::U32(n)) => {
-                        l.mode = match n {
-                            0 => LedMode::Off,
-                            1 => LedMode::On,
-                            2 => LedMode::Cycle,
-                            3 => LedMode::Breathing,
-                            n => LedMode::Unknown(*n),
-                        }
-                    }
+                    ("Mode", PropValue::U32(n)) => l.mode = LedMode::from_code(*n),
                     ("Color", PropValue::Struct(f)) => match f.as_slice() {
                         [PropValue::U32(r), PropValue::U32(g), PropValue::U32(b)] => {
                             l.color = (*r as u8, *g as u8, *b as u8)
@@ -537,12 +521,12 @@ pub fn sample_g502() -> Mouse {
             Mapping::Button(3),
             Mapping::Button(4),
             Mapping::Button(5),
-            Mapping::Special((1 << 30) + 11),
-            Mapping::Special((1 << 30) + 10),
-            Mapping::Special((1 << 30) + 9),
-            Mapping::Special((1 << 30) + 13),
-            Mapping::Special((1 << 30) + 3),
-            Mapping::Special((1 << 30) + 2),
+            Mapping::Special(SPECIAL_BASE + 11),
+            Mapping::Special(SPECIAL_BASE + 10),
+            Mapping::Special(SPECIAL_BASE + 9),
+            Mapping::Special(SPECIAL_BASE + 13),
+            Mapping::Special(SPECIAL_BASE + 3),
+            Mapping::Special(SPECIAL_BASE + 2),
         ]
     };
     let buttons = |maps: Vec<Mapping>| -> Vec<Button> {
@@ -577,7 +561,7 @@ pub fn sample_g502() -> Mouse {
         leds: l,
     };
     let mut p2_buttons = std_buttons();
-    p2_buttons[5] = Mapping::Special((1 << 30) + 17);
+    p2_buttons[5] = Mapping::Special(SPECIAL_BASE + 17);
     p2_buttons[6] = Mapping::Macro(vec![
         MacroEvent::Press(29),
         MacroEvent::Press(46),

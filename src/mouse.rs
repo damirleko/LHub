@@ -16,6 +16,8 @@ const IFACE_RESOLUTION: &str = "org.freedesktop.ratbag1.Resolution";
 const IFACE_BUTTON: &str = "org.freedesktop.ratbag1.Button";
 const IFACE_LED: &str = "org.freedesktop.ratbag1.Led";
 
+/// ratbag special actions are encoded as this plus a number.
+pub const SPECIAL_BASE: u32 = 1 << 30;
 /// ratbagd model string prefix of the G502 HERO (USB 046d:c08b).
 pub const G502_MODEL_PREFIX: &str = "usb:046d:c08b";
 
@@ -64,6 +66,17 @@ pub enum MouseStatus {
     ServiceUnavailable(String),
     /// The device is listed but did not answer properly.
     Error(String),
+}
+
+impl MouseStatus {
+    /// ratbagd could not be asked for its devices.
+    pub fn unavailable(e: BusError) -> MouseStatus {
+        MouseStatus::ServiceUnavailable(match e {
+            BusError::ServiceMissing => "Usluga ratbagd ne radi.".into(),
+            BusError::NoBus(e) => format!("Sistemska sabirnica nije dostupna: {e}"),
+            BusError::Call(e) => format!("ratbagd ne odgovara: {e}"),
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -180,6 +193,16 @@ impl LedMode {
             LedMode::Unknown(n) => n,
         }
     }
+
+    pub fn from_code(code: u32) -> LedMode {
+        match code {
+            0 => LedMode::Off,
+            1 => LedMode::On,
+            2 => LedMode::Cycle,
+            3 => LedMode::Breathing,
+            n => LedMode::Unknown(n),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -245,13 +268,7 @@ impl Mouse {
 pub fn read_mouse(bus: &dyn PropertyBus) -> MouseStatus {
     let manager = match bus.get_all(RATBAG_ROOT, IFACE_MANAGER) {
         Ok(p) => p,
-        Err(BusError::ServiceMissing) => {
-            return MouseStatus::ServiceUnavailable("Usluga ratbagd ne radi.".into())
-        }
-        Err(BusError::NoBus(e)) => {
-            return MouseStatus::ServiceUnavailable(format!("Sistemska sabirnica nije dostupna: {e}"))
-        }
-        Err(BusError::Call(e)) => return MouseStatus::ServiceUnavailable(format!("ratbagd ne odgovara: {e}")),
+        Err(e) => return MouseStatus::unavailable(e),
     };
     let devices = match paths(&manager, "Devices") {
         Ok(d) => d,
@@ -331,13 +348,7 @@ fn read_profile(bus: &dyn PropertyBus, profile_path: &str, p: &Props) -> Result<
             path: path.clone(),
             modes: u32s(&l, "Modes"),
             index: u32_(&l, "Index")?,
-            mode: match u32_(&l, "Mode")? {
-                0 => LedMode::Off,
-                1 => LedMode::On,
-                2 => LedMode::Cycle,
-                3 => LedMode::Breathing,
-                n => LedMode::Unknown(n),
-            },
+            mode: LedMode::from_code(u32_(&l, "Mode")?),
             color: color(l.get("Color")),
             brightness: u32_(&l, "Brightness").unwrap_or(0),
             duration_ms: u32_(&l, "EffectDuration").unwrap_or(0),
@@ -494,15 +505,7 @@ impl PropertyBus for SystemBus {
                 "GetAll",
                 &(iface,),
             )
-            .map_err(|e| match &e {
-                zbus::Error::MethodError(name, _, _)
-                    if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown"
-                        || name.as_str() == "org.freedesktop.DBus.Error.NameHasNoOwner" =>
-                {
-                    BusError::ServiceMissing
-                }
-                _ => BusError::Call(e.to_string()),
-            })?;
+            .map_err(map_call_err)?;
         let map: HashMap<String, zbus::zvariant::OwnedValue> =
             reply.body().deserialize().map_err(|e| BusError::Call(e.to_string()))?;
         Ok(map.into_iter().map(|(k, v)| (k, convert(&v))).collect())

@@ -8,7 +8,7 @@
 //!   dots and their numbers apart.
 
 use crate::g733::{self, G733State, Light, ZonePlace, EFFECT_CYCLE, EFFECT_OFF};
-use crate::mouse::{Led, LedMode, Mapping, Profile};
+use crate::mouse::{Led, LedMode, Mapping, Profile, SPECIAL_BASE};
 
 pub const MOUSE_SVG: &str = include_str!("../izgled/mis.svg");
 pub const HEADSET_SVG: &str = include_str!("../izgled/slusalice.svg");
@@ -223,8 +223,6 @@ pub fn mouse_button_short(button: u32) -> String {
 /// Grid order (narrow window): top row first, then left column top to bottom, then right.
 pub const MOUSE_GRID_ORDER: [u32; 11] = [0, 2, 1, 10, 9, 7, 6, 5, 8, 4, 3];
 
-const SPECIAL: u32 = 1 << 30;
-
 /// The icon of an action, if it has one.
 pub fn action_icon(m: &Mapping) -> Option<&'static str> {
     Some(match m {
@@ -234,7 +232,7 @@ pub fn action_icon(m: &Mapping) -> Option<&'static str> {
         Mapping::Button(4) => "left",
         Mapping::Button(5) => "right",
         Mapping::None => "off",
-        Mapping::Special(s) => match s.wrapping_sub(SPECIAL) {
+        Mapping::Special(s) => match s.wrapping_sub(SPECIAL_BASE) {
             2 => "left",
             3 => "right",
             4 | 7 | 9 | 15 => "up",
@@ -276,7 +274,7 @@ pub fn action_short(m: &Mapping) -> String {
             }
             None => "Makro".into(),
         },
-        Mapping::Special(s) => match s.wrapping_sub(SPECIAL) {
+        Mapping::Special(s) => match s.wrapping_sub(SPECIAL_BASE) {
             1 => "2×".into(),
             6 => "Kotač".into(),
             17 => "G-shift".into(),
