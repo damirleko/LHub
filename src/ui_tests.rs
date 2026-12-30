@@ -1267,6 +1267,7 @@ fn window_checks() {
     headset_check_loses_no_request();
     headset_off_keeps_the_last_values();
     second_start_shows_the_open_window();
+    second_start_opens_the_asked_tab();
     unwritten_values_are_said_and_stop_writing();
     profile_warning_moves_nothing();
     apply_buttons_keep_their_place();
@@ -1718,6 +1719,19 @@ fn second_start_shows_the_open_window() {
     assert!(crate::show_open_window(&app));
     assert_eq!(app.windows().len(), 1);
     close_window(&window);
+}
+
+/// What `lhub --tab slusalice` asks of a window that is already open.
+fn second_start_opens_the_asked_tab() {
+    let ui = new_ui("mis");
+    let tab = crate::tab_action(&ui);
+    for (asked, shown) in [("slusalice", "slusalice"), ("mis", "mis"), ("slusalice", "slusalice"), ("x", "slusalice")] {
+        tab.activate(Some(&asked.to_variant()));
+        spin();
+        assert_eq!(ui.stack.visible_child_name().as_deref(), Some(shown), "{asked}");
+        assert_eq!(ui.rail_head.is_active(), shown == "slusalice", "{asked}");
+        assert_eq!(ui.hs_restore.get_visible(), shown == "slusalice", "{asked}");
+    }
 }
 
 /// While ratbagd holds values that did not reach the mouse, the page says so and nothing can be
