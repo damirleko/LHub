@@ -307,8 +307,7 @@ dialog.confirm .ctile {
   padding: 16px;
   color: #F1F1EC;
 }
-dialog.confirm .carrow { color: #8A9099; font-size: 22px; }
-dialog.confirm .carrow.small { font-size: 18px; }
+dialog.confirm .carrow { color: #8A9099; font-size: 18px; }
 dialog.confirm .cnotice {
   background-color: rgba(232, 176, 126, 0.10);
   border-radius: 16px;
@@ -317,26 +316,25 @@ dialog.confirm .cnotice {
 }
 dialog.confirm .cnotice.bad { background-color: rgba(255, 138, 128, 0.10); color: #FF8A80; }
 dialog.confirm .cnotice label { font-size: 13px; }
-dialog.confirm list.clist {
-  background-color: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 20px;
-  padding: 4px 18px;
+dialog.confirm .cchange {
+  background-color: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 18px;
+  padding: 10px 8px;
 }
-dialog.confirm list.clist > row { padding: 14px 0; background: none; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
-dialog.confirm list.clist > row:last-child { border-bottom: none; }
-dialog.confirm list.clist > row:focus-visible { outline: 2px solid #61D6FF; outline-offset: -2px; border-radius: 12px; }
-dialog.confirm .crow { color: #C9CCD0; }
-dialog.confirm .cname { font-size: 14px; color: #D8DAD6; }
+dialog.confirm .cchange.compact { padding: 7px 8px; border-radius: 14px; }
+dialog.confirm .cchange.lost { background-color: rgba(232, 176, 126, 0.07); border-color: rgba(232, 176, 126, 0.6); }
+dialog.confirm .cchange:focus-visible { outline: 2px solid #61D6FF; outline-offset: -2px; }
+dialog.confirm .cwhat { color: #C9CCD0; font-size: 14px; }
 dialog.confirm .cgroup { margin-top: 4px; }
-dialog.confirm .cnum.cold { font-size: 17px; font-weight: 700; color: #9AA0A8; }
-dialog.confirm .cnum.cnew { font-size: 24px; font-weight: 800; color: #61D6FF; }
+dialog.confirm .cnum.cold { font-size: 15px; font-weight: 700; color: #9AA0A8; }
+dialog.confirm .cnum.cnew { font-size: 21px; font-weight: 800; color: #61D6FF; }
 dialog.confirm .ctext.cold { font-size: 13px; color: #9AA0A8; }
 dialog.confirm .ctext.cnew { font-size: 15px; font-weight: 700; color: #61D6FF; }
-dialog.confirm .cval { border-radius: 12px; padding: 7px; }
+dialog.confirm .cval { border-radius: 11px; padding: 6px; }
 dialog.confirm .cval.cold { background-color: rgba(255, 255, 255, 0.07); color: #9AA0A8; }
-dialog.confirm .cval.cnew { border: 2px solid #61D6FF; color: #61D6FF; padding: 8px; }
-dialog.confirm .cwarnline { color: #E8B07E; font-size: 13px; }
+dialog.confirm .cval.cnew { border: 2px solid #61D6FF; color: #61D6FF; padding: 5px; }
+dialog.confirm .cwarnline { color: #E8B07E; font-size: 14px; font-weight: 700; padding-top: 4px; }
 dialog.confirm .cbuttons button { min-height: 52px; border-radius: 18px; }
 dialog.confirm button.ccancel { min-width: 76px; background-color: rgba(255, 255, 255, 0.08); color: #F1F1EC; }
 dialog.confirm button.ccancel:hover { background-color: rgba(255, 255, 255, 0.14); }
@@ -376,7 +374,18 @@ window.dialog button.suggested-action, window.dialog button.default {
 window.dialog button.suggested-action:hover { background: #8AE2FF; }
 colorchooser colorswatch:selected, colorchooser colorswatch:focus-visible { outline: 2px solid #61D6FF; outline-offset: 2px; }
 window.dialog scale highlight, window.dialog check:checked { background-color: #61D6FF; color: #08090a; }
-.sameprofile { padding: 12px 16px; }
+/* "Miš koristi ④": on the mouse page and in the confirmation. */
+.usesmark {
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 14px;
+  background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid transparent;
+  color: #C9CCD0;
+  font-size: 14px;
+}
+.usesmark.other { background-color: rgba(232, 176, 126, 0.13); border-color: rgba(232, 176, 126, 0.45); color: #E8B07E; }
+.shell button.chip.switch { padding: 0 14px; font-size: 18px; }
 .tiletext.small { font-size: 10px; }
 .tiletext.tiny { font-size: 9px; }
 button.chip.tchip { min-width: 0; padding: 0 2px; }

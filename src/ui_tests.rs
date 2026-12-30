@@ -469,7 +469,9 @@ fn shows_profile_4_when_ratbagd_says_2() {
         ui.mouse.banner_text(),
         "Uređuješ profil 2, a miš koristi profil 4. Promjenu ćeš osjetiti kad prebaciš miš na profil 2."
     );
-    assert_eq!(label_text(&mouse_named(&ui, "k-switch-profile").first_child().unwrap()), "Prebaci miš na profil 2");
+    let switch = mouse_named(&ui, "k-switch-profile");
+    assert!(switch.get_visible() && has_icon(&switch, "mouse"));
+    assert_eq!(tip(&switch), "Prebaci miš na profil 2", "the picture button has its full name");
     let c = mouse_card::circles(&ui);
     assert!(c[3].live && !c[3].editing, "profile 4 has the blue dot");
     assert!(c[1].editing && !c[1].live, "profile 2 has the white ring");
@@ -1257,9 +1259,14 @@ fn window_checks() {
     confirm_window_follows_the_picture(1265, 860);
     confirm_window_follows_the_picture(400, 860);
     confirm_shows_warnings();
+    confirm_tiles_in_a_row(1265, 4, 2);
+    confirm_tiles_in_a_row(1265, 7, 3);
+    confirm_tiles_in_a_row(400, 7, 2);
+    unknown_profile_is_said();
     restore_uses_the_same_window();
     long_list_scrolls_buttons_stay(1265, 600);
     long_list_scrolls_buttons_stay(400, 700);
+    long_list_scrolls_buttons_stay(1265, 500);
     // Holes, headset checks, nothing moving.
     holes_stay_closed();
     headset_check_sees_off_and_on();
@@ -1353,12 +1360,14 @@ fn confirm_window_follows_the_picture(w: i32, h: i32) {
     assert!(tips.contains(&"#FFDC00".to_string()) && tips.contains(&"#E01B24".to_string()), "colour codes in tooltips: {tips:?}");
     // Circle → mouse on top; no title, explanation or file path.
     assert!(tips.contains(&"Profil 4".to_string()));
-    assert!(has_icon(&dialog_named(&d, "k-confirm-device").unwrap(), "mouse"));
+    let mark = dialog_named(&d, "k-confirm-uses").expect("the mouse's profile");
+    assert!(has_icon(&mark, "mouse") && page_text(&mark).contains("Miš koristi"));
     let text = page_text(d.upcast_ref());
     for gone in ["Zapisati", "Prva kopija", "moji-uredjaji", "Staro", ".json"] {
         assert!(!text.contains(gone), "{w} px: no '{gone}' in the window: {text}");
     }
-    assert!(dialog_named(&d, "k-confirm-warning").is_none(), "same profile: no warning");
+    assert!(!mark.has_css_class("other"), "same profile: grey, no warning");
+    assert_eq!(tip(&mark), "Miš koristi profil 4");
     // A cross (Odustani, focused at first) and a wide blue "Zapiši" with a check mark.
     let cancel = dialog_named(&d, "k-confirm-cancel").unwrap();
     let ok = dialog_named(&d, "k-confirm-ok").unwrap();
@@ -1406,11 +1415,16 @@ fn confirm_shows_warnings() {
     settle_layout(&window);
     let (d, rows) = confirm_view::last().expect("opened");
     assert_eq!(rows.len(), ops.len(), "every change written has its row: {ops:?}");
-    let warn = dialog_named(&d, "k-confirm-warning").expect("profile warning");
-    assert_eq!(page_text(&warn).trim(), "Miš koristi profil 4, a ovo se zapisuje u profil 1.");
-    assert!(warn.has_css_class("cnotice"));
+    let warn = dialog_named(&d, "k-confirm-uses").expect("profile warning");
+    assert_eq!(page_text(&warn).trim(), "Miš koristi");
+    assert!(warn.has_css_class("other"), "orange");
+    assert_eq!(tip(&warn), "Miš koristi profil 4, a ovo se zapisuje u profil 1.");
+    let mut all = Vec::new();
+    all_widgets(d.upcast_ref(), &mut all);
+    assert!(all.iter().any(|x| x.has_css_class("cprofile") && x.tooltip_text().is_some_and(|t| t == "Profil 1")), "the written profile is named");
     let lost = dialog_named(&d, "k-confirm-lost").expect("warning under the change");
-    assert_eq!(page_text(&lost).trim(), "6400 se poslije ne može vratiti.");
+    assert_eq!(page_text(&lost).trim(), "Nema povratka na 6400");
+    assert!(lost.is_visible() && lost.parent().is_some_and(|t| t.has_css_class("lost")), "in the orange tile");
     assert!(lost.has_css_class("cwarnline"));
     assert!(has_icon(&lost, "upozorenje"));
     // The G6 row shows action icons (old: the sniper, new: the cycle).
@@ -1423,7 +1437,7 @@ fn confirm_shows_warnings() {
     settle_layout(&window);
     let (d, _) = confirm_view::last().unwrap();
     let t = page_text(d.upcast_ref());
-    assert!(t.contains("Zapisivanje nije uspjelo do kraja.") && t.contains("ratbagd je prekinuo"), "{t}");
+    assert!(t.contains("Nije sve zapisano") && t.contains("ratbagd je prekinuo"), "{t}");
     assert!(dialog_named(&d, "k-confirm-message").unwrap().has_css_class("bad"));
     assert!(dialog_named(&d, "k-confirm-cancel").is_some());
     close_last();
@@ -1442,19 +1456,20 @@ fn restore_uses_the_same_window() {
     let mut now = copy.clone();
     now.profiles[3].resolutions[1].dpi = Dpi::Single(3000);
     now.profiles[1].report_rate = Some(500);
-    let sheet = lhub::confirm::mouse_restore_sheet(&now, &copy);
+    let sheet = lhub::confirm::mouse_restore_sheet(&now, &copy, Some(3));
     let done = Rc::new(std::cell::Cell::new(false));
     let d2 = done.clone();
     confirm_view::show(&ui.window, &sheet, move || d2.set(true));
     settle_layout(&window);
     let (d, rows) = confirm_view::last().unwrap();
     assert_eq!(rows.len(), 1, "rate comes back; 2950 cannot");
-    assert!(has_icon(&dialog_named(&d, "k-confirm-device").unwrap(), "mouse"));
+    let mark = dialog_named(&d, "k-confirm-uses").unwrap();
+    assert!(has_icon(&mark, "mouse") && mark.has_css_class("other"), "profile 2 is written, the mouse uses 4");
     let ok = dialog_named(&d, "k-confirm-ok").unwrap();
     assert!(has_icon(&ok, "hist") && page_text(&ok).contains("Vrati"));
     assert!(!page_text(d.upcast_ref()).contains("Zapiši"));
     let notes = dialog_named(&d, "k-confirm-notes").expect("what cannot come back");
-    assert!(page_text(&notes).contains("2950 se ne može vratiti") && page_text(&notes).contains("Ostaje 3000"));
+    assert!(page_text(&notes).contains("Profil 4 · R2: 2950 se ne vraća, ostaje 3000"), "{}", page_text(&notes));
     ok.downcast_ref::<gtk::Button>().unwrap().emit_clicked();
     wait_for("the restore to run", || done.get());
     settle_layout(&window);
@@ -1501,16 +1516,77 @@ fn long_list_scrolls_buttons_stay(w: i32, h: i32) {
     let scroll = dialog_named(&d, "k-confirm-list").unwrap().downcast::<gtk::ScrolledWindow>().unwrap();
     let adj = scroll.vadjustment();
     assert!(adj.upper() > adj.page_size() + 10.0, "{w}x{h}: the list scrolls ({} > {})", adj.upper(), adj.page_size());
-    for key in ["k-confirm-ok", "k-confirm-cancel", "k-confirm-warning"] {
+    for key in ["k-confirm-ok", "k-confirm-cancel", "k-confirm-uses"] {
         let x = dialog_named(&d, key).unwrap();
         assert!(inside(&x, &window), "{w}x{h}: {key} visible");
     }
     // Two profiles: each has its own circle and list.
     let mut all = Vec::new();
     all_widgets(d.upcast_ref(), &mut all);
-    assert_eq!(all.iter().filter(|x| x.has_css_class("clist")).count(), 2);
+    assert_eq!(all.iter().filter(|x| x.has_css_class("cgrid")).count(), 2);
     let tips: Vec<String> = all.iter().filter_map(|x| x.tooltip_text().map(|t| t.to_string())).collect();
-    assert!(tips.iter().filter(|t| *t == "Profil 2").count() >= 2 && tips.iter().any(|t| t == "Profil 5"), "{tips:?}");
+    assert!(tips.iter().any(|t| t == "Profil 2") && tips.iter().any(|t| t == "Profil 5"), "{tips:?}");
+    // On top: the circle of the group being looked at, never another profile's.
+    let top = dialog_named(&d, "k-confirm-profile").unwrap().downcast::<gtk::Stack>().unwrap();
+    let shown = || top.visible_child().and_then(|c| c.tooltip_text()).unwrap_or_default();
+    assert_eq!(shown(), "Profil 2", "{w}x{h}");
+    adj.set_value(adj.upper() - adj.page_size());
+    settle(100);
+    // The second profile's own circle in the list, and whether it has started to leave at the top.
+    let second = all.iter().find(|x| x.has_css_class("cgroup")).unwrap();
+    let gone = second.compute_bounds(&scroll).unwrap().y() <= 0.0;
+    assert!(gone || h > 500, "{w}x{h}: the low window scrolls past it");
+    assert_eq!(shown(), if gone { "Profil 5" } else { "Profil 2" }, "{w}x{h}");
+    adj.set_value(0.0);
+    settle(100);
+    assert_eq!(shown(), "Profil 2", "{w}x{h}: and back");
+    close_last();
+    close_window(&window);
+}
+
+/// Two tiles in a row; three for more than four changes, when the window has room.
+fn confirm_tiles_in_a_row(w: i32, changes: usize, cols: usize) {
+    let window = sized_window(w, 1000);
+    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
+    window.present();
+    settle_layout(&window);
+    if let Some(m) = ui.edited.borrow_mut().as_mut() {
+        for b in 0..changes {
+            m.profiles[3].buttons[3 + b].mapping = Mapping::Key(30 + b as u32);
+        }
+    }
+    mouse_card::on_apply(&ui);
+    settle_layout(&window);
+    let (d, rows) = confirm_view::last().unwrap();
+    assert_eq!(rows.len(), changes);
+    let mut xs: Vec<i32> = rows.iter().map(|r| r.0.compute_bounds(&window).unwrap().x().round() as i32).collect();
+    xs.sort_unstable();
+    xs.dedup();
+    assert_eq!(xs.len(), cols, "{w} px, {changes} changes: {xs:?}");
+    for (t, _) in &rows {
+        assert!(!tip(t.upcast_ref()).is_empty(), "the tile names what it changes");
+    }
+    assert!(inside(&dialog_named(&d, "k-confirm-ok").unwrap(), &window));
+    close_last();
+    close_window(&window);
+}
+
+/// The mouse cannot say which profile it uses: the page and the confirmation write that.
+fn unknown_profile_is_said() {
+    let window = sized_window(1265, 1000);
+    let ui = mouse_ui_with(window.clone(), LiveState::Unknown("nema odgovora".into()), Some(1));
+    window.present();
+    settle_layout(&window);
+    let page = mouse_named(&ui, "k-uses");
+    assert!(page_text(&page).contains("Profil miša nije poznat") && page.has_css_class("other"), "{}", page_text(&page));
+    assert!(!mouse_named(&ui, "k-switch-profile").get_visible());
+    ui.edited.borrow_mut().as_mut().unwrap().profiles[1].report_rate = Some(500);
+    mouse_card::on_apply(&ui);
+    settle_layout(&window);
+    let (d, _) = confirm_view::last().unwrap();
+    let mark = dialog_named(&d, "k-confirm-uses").unwrap();
+    assert!(page_text(&mark).contains("Profil miša nije poznat") && mark.has_css_class("other"));
+    assert!(tip(&mark).contains("zapisuje u profil 2") && tip(&mark).contains(labels::LIVE_UNKNOWN), "{}", tip(&mark));
     close_last();
     close_window(&window);
 }
@@ -1859,7 +1935,9 @@ fn confirm_follows_window_size() {
         for pi in [1usize, 3] {
             m.profiles[pi].report_rate = Some(500);
             m.profiles[pi].leds[0].color = (10, 200, 100);
-            m.profiles[pi].buttons[5].mapping = Mapping::Key(30);
+            for (key, b) in (30..).zip(&mut m.profiles[pi].buttons[3..9]) {
+                b.mapping = Mapping::Key(key);
+            }
         }
     }
     mouse_card::on_apply(&ui);
@@ -1874,12 +1952,15 @@ fn confirm_follows_window_size() {
         wait_for("the asked size", || (window.width(), window.height()) == (w, h));
         settle_layout(&window);
         assert_eq!((window.width(), window.height()), (w, h), "window has the asked size");
-        for key in ["k-confirm-ok", "k-confirm-cancel", "k-confirm-warning"] {
+        for key in ["k-confirm-ok", "k-confirm-cancel", "k-confirm-uses"] {
             assert!(inside(&dialog_named(&d, key).unwrap(), &window), "{w}x{h}: {key} visible");
         }
         if h < 600 {
             assert!(scrolls(), "{w}x{h}: the list scrolls");
         }
+        // The tiles follow the window's width: nothing sticks out of a narrow one.
+        let width = d.child().unwrap().measure(gtk::Orientation::Horizontal, -1).0;
+        assert!(width <= w, "{w}x{h}: the window's content needs {width} px");
         if fits {
             assert!(!scrolls(), "{w}x{h}: fits again");
             assert_eq!(list.height(), full, "{w}x{h}: no empty gap");
@@ -2205,7 +2286,7 @@ fn changes_wait_for_an_unplugged_mouse() -> Result<(), String> {
     spin();
     let back = ui.has_changes() && ui.mouse.actions.get_visible() && !ui.result.get_visible();
     check(
-        text.contains("Nezapisane promjene čekaju") && !offered && back,
+        text.contains("Spoji miš, promjene čekaju") && !offered && back,
         format!("poruka {text:?}, gumbi bez miša: {offered}, vraćene: {back}"),
     )
 }
@@ -2244,7 +2325,7 @@ fn restore_says_why_it_cannot() -> Result<(), String> {
     ui.busy.set(false);
     mouse_card::set_mouse_status(&ui, MouseStatus::NotConnected, true);
     let gone = restore_dialog_text(&ui);
-    check(busy.contains("zauzet") && gone.contains("Spoji miš"), format!("zauzet: {busy:?}, odspojen: {gone:?}"))
+    check(busy.contains("Zauzeto") && gone.contains("Spoji miš"), format!("zauzet: {busy:?}, odspojen: {gone:?}"))
 }
 
 /// F5 under an open confirmation does not start a read, whose end would free a later write.

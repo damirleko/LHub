@@ -309,7 +309,7 @@ pub enum ReadError {
 impl ReadError {
     pub fn text(&self) -> String {
         match self {
-            ReadError::NotConnected => "USB prijemnik slušalica G733 (046d:0ab5) nije pronađen.".into(),
+            ReadError::NotConnected => "Priključi prijemnik".into(),
             ReadError::Offline(d) => format!("Slušalice su ugašene ili izvan dometa ({d})."),
             ReadError::Busy => crate::headset::BUSY.into(),
             ReadError::Other(e) => format!("Slušalice ne odgovaraju ispravno: {e}"),
@@ -716,7 +716,7 @@ pub fn apply<T: HidTransport>(h: &mut Hidpp<T>, backup_dir: &Path, change: &Chan
     let copy = ensure_first_copy(backup_dir, &before).and_then(|created| match load_first_copy(backup_dir)? {
         Some(b) if b.state.covers(change) => Ok(created),
         Some(_) => Err(format!(
-            "Prva kopija slušalica ({}) nema ovu postavku, pa se poslije ne bi mogla vratiti.",
+            "Prva kopija slušalica ({}) nema ovu postavku, ne bi se moglo vratiti.",
             first_copy_path(backup_dir).display()
         )),
         None => Err("Prva kopija slušalica je nestala.".into()),

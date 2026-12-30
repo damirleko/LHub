@@ -105,7 +105,7 @@ fn random_edits_are_written_exactly_and_restored() {
             let left = edit::diff(&bus.committed.borrow(), &sample_g502());
             for op in &left {
                 if let WriteOp::ResolutionDefault { profile, .. } = op {
-                    let name = format!("Profil {} · Zadana DPI razina: ostaje razina ", profile + 1);
+                    let name = format!("Profil {} · Zadana: ostaje R", profile + 1);
                     assert!(out.not_restored.iter().any(|l| l.starts_with(&name)), "seed {seed}: {name} not said: {:?}", out.not_restored);
                     continue;
                 }
@@ -114,7 +114,7 @@ fn random_edits_are_written_exactly_and_restored() {
                     WriteOp::ResolutionEnabled { profile, res, .. } => (profile, res),
                     other => panic!("seed {seed}: not back: {other:?}"),
                 };
-                let name = format!("Profil {} · DPI razina {}:", profile + 1, level + 1);
+                let name = format!("Profil {} · R{}:", profile + 1, level + 1);
                 assert!(out.not_restored.iter().any(|l| l.starts_with(&name)), "seed {seed}: {name} not said: {:?}", out.not_restored);
             }
             for p in &bus.committed.borrow().profiles {

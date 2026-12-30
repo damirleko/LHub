@@ -5,14 +5,14 @@ use lhub::labels;
 #[test]
 fn success_sentences_are_separated_by_a_full_stop() {
     let t = labels::headset_success(false, &["ekvilizator 0 0 0 0 0 0 0 0 0 0".into()], true);
-    assert_eq!(t, "Zapisano i provjereno: ekvilizator 0 0 0 0 0 0 0 0 0 0. Prva kopija slušalica je spremljena.");
+    assert_eq!(t, "Zapisano i provjereno: ekvilizator 0 0 0 0 0 0 0 0 0 0. Prva kopija spremljena.");
     assert!(!t.contains("0 Prva"));
     // Already a full sentence: no second full stop.
     let t = labels::headset_success(false, &["sve je isto.".into()], true);
     assert!(t.contains("isto. Prva"), "{t}");
     assert!(!t.contains(".."));
     let t = labels::headset_success(true, &[], true);
-    assert_eq!(t, "Vraćeno. Slušalice opet imaju postavke iz prve kopije. Prva kopija slušalica je spremljena.");
+    assert_eq!(t, "Vraćeno. Prva kopija spremljena.");
     assert_eq!(labels::sentence("a"), "a.");
     assert_eq!(labels::sentence("a…"), "a…");
 }

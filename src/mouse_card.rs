@@ -224,13 +224,13 @@ struct Ctl {
 /// The "Miš" tab's lasting parts. The content is built for the shown profile.
 pub struct MouseView {
     pub top: gtk::Box,
-    /// The warning's fixed place: the warning, or a quiet line about the profile in use. Both
-    /// take the same height (homogeneous), so switching never moves the profile circles.
-    slot: gtk::Stack,
-    same_text: gtk::Label,
-    banner: gtk::Box,
-    banner_text: gtk::Label,
-    banner_button: gtk::Button,
+    /// "Miš koristi ④" and, for another profile, the button that switches the mouse to it. Always
+    /// the same height, so switching profiles never moves the circles.
+    slot: gtk::Box,
+    uses: view::UsesMark,
+    stretch: gtk::Box,
+    switch: gtk::Button,
+    switch_badge: gtk::DrawingArea,
     problem: Panel,
     content: gtk::Box,
     /// Discard and apply (with the number of changes); shown only when there are changes.
@@ -245,31 +245,27 @@ pub struct MouseView {
 impl MouseView {
     pub fn new() -> Self {
         let top = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        let banner = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        banner.add_css_class("card");
-        banner.add_css_class("otherprofile");
-        let banner_text = text_label("", &["warn"]);
-        banner_text.set_hexpand(true);
-        banner.append(&banner_text);
-        let banner_button = gtk::Button::with_label("Prebaci miš");
-        banner_button.add_css_class("chip");
-        banner_button.add_css_class("on");
-        banner_button.set_valign(gtk::Align::Center);
-        view::key(&banner_button, "switch-profile");
-        banner.append(&banner_button);
-        let same = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        same.add_css_class("card");
-        same.add_css_class("sameprofile");
-        let same_text = text_label("", &["dim"]);
-        same_text.set_hexpand(true);
-        same.append(&same_text);
-        let slot = gtk::Stack::new();
-        slot.set_hhomogeneous(true);
-        slot.set_vhomogeneous(true);
-        slot.set_transition_type(gtk::StackTransitionType::None);
-        slot.add_named(&banner, Some("warn"));
-        slot.add_named(&same, Some("same"));
-        slot.set_visible_child_name("same");
+        let slot = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        slot.set_size_request(-1, 44);
+        let uses = view::UsesMark::new();
+        view::key(&uses.root, "uses");
+        slot.append(&uses.root);
+        let stretch = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        stretch.set_hexpand(true);
+        slot.append(&stretch);
+        let switch = gtk::Button::new();
+        let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        inner.append(&svg::icon("mouse", 22));
+        inner.append(&gtk::Label::new(Some("→")));
+        let switch_badge = view::badge(28);
+        inner.append(&switch_badge);
+        switch.set_child(Some(&inner));
+        for c in ["chip", "on", "switch"] {
+            switch.add_css_class(c);
+        }
+        switch.set_valign(gtk::Align::Center);
+        view::key(&switch, "switch-profile");
+        slot.append(&switch);
         slot.set_visible(false);
         view::key(&slot, "profile-note");
         let problem_frame = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -336,11 +332,11 @@ impl MouseView {
         MouseView {
             top,
             slot,
-            same_text,
+            uses,
+            stretch,
+            switch,
+            switch_badge,
             actions_slot,
-            banner,
-            banner_text,
-            banner_button,
             problem: Panel { frame: problem_frame, body: problem_body },
             content,
             actions,
@@ -365,12 +361,12 @@ impl MouseView {
 
     #[cfg(test)]
     pub fn banner_visible(&self) -> bool {
-        self.slot.get_visible() && self.slot.visible_child_name().as_deref() == Some("warn")
+        self.slot.get_visible() && self.switch.get_visible()
     }
 
     #[cfg(test)]
     pub fn banner_text(&self) -> String {
-        self.banner_text.text().to_string()
+        self.uses.root.tooltip_text().map(|t| t.to_string()).unwrap_or_default()
     }
 
     /// The part with the buttons: the drawing with tiles (wide) or the icon grid (narrow).
@@ -453,7 +449,7 @@ fn take_status(ui: &Rc<Ui>, status: MouseStatus, render: bool, error: Option<&st
                 *ui.base.borrow_mut() = Some(m.clone());
             } else {
                 if had_changes {
-                    lines.push(("Miš se u međuvremenu promijenio, pa su nezapisane promjene odbačene.", "warn"));
+                    lines.push(("Promjene su odbačene, miš se promijenio.", "warn"));
                 }
                 *ui.edited.borrow_mut() = Some(m.clone());
                 *ui.base.borrow_mut() = Some(m.clone());
@@ -576,7 +572,7 @@ fn poll_live(ui: &Rc<Ui>) {
 /// the check mark and the cross.
 pub fn wire(ui: &Rc<Ui>) {
     let u = Rc::downgrade(ui);
-    ui.mouse.banner_button.connect_clicked(move |_| {
+    ui.mouse.switch.connect_clicked(move |_| {
         let Some(u) = u.upgrade() else { return };
         let Some(p) = u.shown_profile.get() else { return };
         switch_job(&u, move |m| onboard::switch_profile(m, p));
@@ -670,15 +666,21 @@ fn set_result(ui: &Rc<Ui>, lines: &[(&str, &str)], offer_restore: bool) {
     }
     let btns = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     if offer_restore && ui.first_copy_exists() {
-        let b = gtk::Button::with_label("Vrati prvu kopiju");
+        let b = gtk::Button::new();
+        let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        inner.set_halign(gtk::Align::Center);
+        inner.append(&svg::icon("hist", 18));
+        inner.append(&gtk::Label::new(Some("Vrati")));
+        b.set_child(Some(&inner));
+        set_tip(&b, "Vrati prvu kopiju");
+        view::key(&b, "result-restore");
         b.add_css_class("chip");
         b.add_css_class("on");
         let u = ui.clone();
         b.connect_clicked(move |_| on_restore(&u));
         btns.append(&b);
     }
-    let close = gtk::Button::with_label("Zatvori poruku");
-    close.add_css_class("chip");
+    let close = svg::icon_button("x", 18, "Zatvori poruku");
     let u = ui.clone();
     close.connect_clicked(move |_| set_result(&u, &[], false));
     btns.append(&close);
@@ -768,10 +770,8 @@ fn render_cards(ui: &Rc<Ui>) {
     CTL.with(|d| *d.borrow_mut() = None);
     let v = &ui.mouse;
     v.clear_all();
-    // Narrow: the banner's button goes under its text.
-    let wide = ui.wide.get();
-    v.banner.set_orientation(if wide { gtk::Orientation::Horizontal } else { gtk::Orientation::Vertical });
-    v.banner_button.set_halign(if wide { gtk::Align::Fill } else { gtk::Align::Start });
+    // Narrow: the switch button goes to the right end of its row.
+    v.stretch.set_visible(!ui.wide.get());
     if let Some(status) = ui.mouse_status.borrow().clone() {
         v.show_problem(true);
         render_problem(ui, status);
@@ -1354,7 +1354,7 @@ fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) {
     let now_warn = text_label("", &["warn", "small"]);
     now_warn.set_visible(false);
     if p.resolutions.is_empty() {
-        row.append(&text_label("Miš ne javlja DPI razine.", &["warn"]));
+        row.append(&text_label("DPI nije pročitan", &["warn"]));
         return (card, None);
     }
     let pi = p.index;
@@ -2122,42 +2122,32 @@ fn fill_light(c: &LightCtl, p: &Profile, busy: bool) {
     c.bright.set_sensitive(!busy);
 }
 
-/// The banner over the tab: the edited profile is not the one the mouse uses (DPI, buttons and
-/// lighting are then felt only after switching the mouse to it).
+/// The line over the tab: the profile the mouse uses; when the edited profile is another one
+/// (DPI, buttons and lighting are then felt only after switching the mouse to it), the button.
 fn update_banner(ui: &Rc<Ui>) {
     let v = &ui.mouse;
-    let shown = ui.shown_profile.get();
-    let live = ui.live.borrow().live();
+    let edited = ui.edited.borrow();
     let ready = ui.mouse_status.borrow().is_none() && ui.base.borrow().is_some();
-    match (ready, shown, live) {
-        (true, Some(edit_p), Some(l)) if edit_p != l.profile => {
-            v.slot.set_visible(true);
-            v.slot.set_visible_child_name("warn");
-            v.banner_text.set_text(&labels::other_profile_note(edit_p, l.profile));
-            v.banner_button.set_label(&labels::switch_profile_button(edit_p));
-            let disabled = ui
-                .edited
-                .borrow()
-                .as_ref()
-                .and_then(|m| m.profiles.iter().find(|p| p.index == edit_p).map(|p| p.disabled))
-                .unwrap_or(false);
-            v.banner_button.set_sensitive(!ui.busy.get() && !disabled);
+    let (true, Some(m), Some(edit_p)) = (ready, edited.as_ref(), ui.shown_profile.get()) else {
+        v.slot.set_visible(false);
+        return;
+    };
+    let profile = |i: u32| m.profiles.iter().find(|p| p.index == i);
+    let looks = |i: u32| profile(i).map(art::profile_looks).unwrap_or_else(|| vec![Look::Off]);
+    let used = ui.live.borrow().live().map(|l| l.profile);
+    let other = used.is_some_and(|u| u != edit_p);
+    match used {
+        Some(u) => {
+            let tip = if other { labels::other_profile_note(edit_p, u) } else { format!("Uređuješ profil {}, koji miš sada koristi.", edit_p + 1) };
+            v.uses.set(Some((u, &looks(u))), other, &tip);
         }
-        // The same place, quietly: nothing below moves when the warning comes or goes.
-        (true, Some(edit_p), live) => {
-            v.slot.set_visible(true);
-            // The hidden warning keeps its text: its height (three lines and the button in a
-            // narrow window) is what the place takes.
-            v.banner_text.set_text(&labels::other_profile_note(edit_p, edit_p));
-            v.banner_button.set_label(&labels::switch_profile_button(edit_p));
-            v.same_text.set_text(&match live {
-                Some(_) => format!("Uređuješ profil {}, koji miš sada koristi.", edit_p + 1),
-                None => format!("Uređuješ profil {}. {}.", edit_p + 1, labels::LIVE_UNKNOWN),
-            });
-            v.slot.set_visible_child_name("same");
-        }
-        _ => v.slot.set_visible(false),
+        None => v.uses.set(None, true, &format!("Uređuješ profil {}. {}.", edit_p + 1, labels::LIVE_UNKNOWN)),
     }
+    v.switch.set_visible(other);
+    view::set_badge(&v.switch_badge, &looks(edit_p), Some(edit_p));
+    set_tip(&v.switch, &labels::switch_profile_button(edit_p));
+    v.switch.set_sensitive(!ui.busy.get() && !profile(edit_p).is_some_and(|p| p.disabled));
+    v.slot.set_visible(true);
 }
 
 fn set_mapping(m: &mut Mouse, pi: u32, bi: u32, mapping: Mapping) {
@@ -2172,7 +2162,7 @@ fn set_mapping(m: &mut Mouse, pi: u32, bi: u32, mapping: Mapping) {
 fn capture_key(ui: &Rc<Ui>, pi: u32, bi: u32) {
     let d = view::alert(
         &format!("{}: druga tipka", button_title(bi)),
-        "Pritisni tipku ili kombinaciju, npr. Ctrl+Shift+T. Esc odustaje.",
+        "Pritisni tipku. Esc odustaje",
     );
     let shown = gtk::Label::new(Some("Čekam tipku…"));
     shown.add_css_class("capture");
@@ -2219,14 +2209,14 @@ fn render_problem(ui: &Rc<Ui>, status: MouseStatus) {
     match status {
         MouseStatus::NotConnected => {
             body.append(&text_label(
-                "Miš G502 HERO nije pronađen. Provjeri je li spojen (USB 046d:c08b) pa pritisni F5.",
+                "Spoji miš i pritisni F5.",
                 &["warn"],
             ));
         }
         MouseStatus::ServiceUnavailable(e) => {
             body.append(&text_label(&format!("Ne mogu razgovarati s mišem. {e}"), &["warn"]));
             body.append(&text_label(
-                "Uslugu ratbagd možeš pokrenuti sam u terminalu (aplikacija to ne radi umjesto tebe):",
+                "Pokreni servis u terminalu:",
                 &["dim", "small"],
             ));
             let cmd = text_label("sudo systemctl enable --now ratbagd", &["cmd"]);
@@ -2378,7 +2368,7 @@ pub fn demo_confirmation(ui: &Rc<Ui>) {
         now.profiles[1].report_rate = Some(500);
         now.profiles[1].leds[0].color = (255, 120, 0);
         now.profiles[4].buttons[5].mapping = Mapping::Key(30);
-        let sheet = confirm::mouse_restore_sheet(&now, &copy);
+        let sheet = confirm::mouse_restore_sheet(&now, &copy, ui.live.borrow().live().map(|l| l.profile));
         let u = ui.clone();
         confirm_view::show(&ui.window, &sheet, move || u.mouse_toast.show("Demo način: ništa se ne vraća."));
         return;
@@ -2403,7 +2393,7 @@ pub fn on_apply(ui: &Rc<Ui>) {
     }
     let problems = edit::validate(&base, &edited);
     if !problems.is_empty() {
-        info_dialog(ui, "warn", "Ovo se ne može zapisati. Ispravi pa pokušaj ponovno:", &problems);
+        info_dialog(ui, "warn", "Prvo ispravi:", &problems);
         return;
     }
     if edit::diff(&base, &edited).is_empty() {
@@ -2447,7 +2437,7 @@ pub fn on_restore(ui: &Rc<Ui>) {
     let saved = match backup::load_first_copy(&dir) {
         Ok(Some(b)) => b,
         Ok(None) => {
-            info_dialog(ui, "dim", "Na miš još ništa nije zapisano, pa nema prve kopije za vratiti.", &[]);
+            info_dialog(ui, "dim", "Još nema prve kopije", &[]);
             return;
         }
         Err(e) => {
@@ -2460,12 +2450,12 @@ pub fn on_restore(ui: &Rc<Ui>) {
         info_dialog(ui, "warn", labels::UNWRITTEN, &[]);
         return;
     }
-    let sheet = confirm::mouse_restore_sheet(&base, &saved.mouse);
+    let sheet = confirm::mouse_restore_sheet(&base, &saved.mouse, ui.live.borrow().live().map(|l| l.profile));
     if sheet.rows().next().is_none() {
         if sheet.notes.is_empty() {
-            info_dialog(ui, "dim", "Miš već ima postavke iz prve kopije.", &[]);
+            info_dialog(ui, "dim", "Već je kao u prvoj kopiji", &[]);
         } else {
-            info_dialog(ui, "warn", "Sve ostalo je već kao u prvoj kopiji. Ovo se ne može vratiti:", &sheet.notes);
+            info_dialog(ui, "warn", "Ovo se ne može vratiti:", &sheet.notes);
         }
         return;
     }
@@ -2575,10 +2565,11 @@ fn show_outcome(ui: &Rc<Ui>, out: &Outcome, restoring: bool) {
         } else if out.wrote {
             labels::mouse_done(restoring).to_string()
         } else {
-            "Nije bilo ničega za promijeniti.".into()
+            "Bez promjena".into()
         };
         if out.first_copy_created {
-            t.push_str(" Prva kopija je spremljena.");
+            t = labels::sentence(&t);
+            t.push_str(" Prva kopija spremljena.");
         }
         ui.mouse_toast.show(&t);
     }
@@ -2587,17 +2578,13 @@ fn show_outcome(ui: &Rc<Ui>, out: &Outcome, restoring: bool) {
         lines.push((e.clone(), "bad"));
     }
     if !out.mismatches.is_empty() {
-        lines.push(("Nakon zapisivanja miš ne javlja ovo kako treba:".into(), "bad"));
+        lines.push(("Miš javlja drukčije:".into(), "bad"));
         for m in &out.mismatches {
             lines.push((format!("• {m}"), "bad"));
         }
     }
-    if !out.not_restored.is_empty() {
-        lines.push(("Nije vraćeno:".into(), "warn"));
-        for n in &out.not_restored {
-            lines.push((format!("• {n}"), "warn"));
-        }
-    }
+    // Each line says itself what did not come back.
+    lines.extend(out.not_restored.iter().map(|n| (format!("• {n}"), "warn")));
     for n in &out.notes {
         lines.push((n.clone(), "warn"));
     }
@@ -2608,7 +2595,7 @@ fn show_outcome(ui: &Rc<Ui>, out: &Outcome, restoring: bool) {
     set_result(ui, &refs, failed && !unwritten);
     if failed {
         // Text, in the confirmation's style.
-        let mut all: Vec<(String, &str)> = vec![("Zapisivanje nije uspjelo do kraja.".into(), "bad")];
+        let mut all: Vec<(String, &str)> = vec![("Nije sve zapisano".into(), "bad")];
         all.extend(out.error.iter().map(|e| (e.clone(), "bad")));
         all.extend(out.mismatches.iter().map(|m| (format!("• {m}"), "bad")));
         let restore: Option<Rc<dyn Fn()>> = if unwritten {
@@ -2616,7 +2603,6 @@ fn show_outcome(ui: &Rc<Ui>, out: &Outcome, restoring: bool) {
             all.push((labels::UNWRITTEN.into(), "warn"));
             None
         } else if ui.first_copy_exists() {
-            all.push(("Možeš vratiti prvu kopiju.".into(), "dim"));
             let u = ui.clone();
             Some(Rc::new(move || on_restore(&u)))
         } else {

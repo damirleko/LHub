@@ -342,6 +342,71 @@ pub fn fill_looks(cr: &gtk::cairo::Context, cx: f64, cy: f64, r: f64, looks: &[L
     }
 }
 
+/// A small profile circle: the lighting with the number on a white disc ("?" when not known).
+pub fn badge(size: i32) -> gtk::DrawingArea {
+    let a = gtk::DrawingArea::new();
+    a.set_content_width(size);
+    a.set_content_height(size);
+    a.set_valign(gtk::Align::Center);
+    set_badge(&a, &[], None);
+    a
+}
+
+pub fn set_badge(a: &gtk::DrawingArea, looks: &[Look], number: Option<u32>) {
+    let looks = looks.to_vec();
+    let text = number.map(|n| (n + 1).to_string()).unwrap_or_else(|| "?".into());
+    a.set_draw_func(move |_, cr, w, h| {
+        let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
+        let r = cx.min(cy);
+        fill_looks(cr, cx, cy, r, &looks);
+        cr.arc(cx, cy, r * 0.54, 0.0, 2.0 * std::f64::consts::PI);
+        cr.set_source_rgb(1.0, 0.98, 0.9);
+        let _ = cr.fill();
+        cr.select_font_face("MonaspiceNe Nerd Font", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
+        cr.set_font_size(r * 0.72);
+        if let Ok(e) = cr.text_extents(&text) {
+            cr.move_to(cx - e.x_advance() / 2.0, cy + e.height() / 2.0);
+        }
+        cr.set_source_rgb(0.05, 0.06, 0.08);
+        let _ = cr.show_text(&text);
+    });
+    a.queue_draw();
+}
+
+/// "Miš koristi ④": the profile the mouse really uses; orange when the profile being edited or
+/// written is not that one, or when it is not known.
+pub struct UsesMark {
+    pub root: gtk::Box,
+    text: gtk::Label,
+    badge: gtk::DrawingArea,
+}
+
+impl UsesMark {
+    pub fn new() -> Self {
+        let root = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).accessible_role(gtk::AccessibleRole::Group).build();
+        root.add_css_class("usesmark");
+        root.set_valign(gtk::Align::Center);
+        root.append(&crate::svg::icon("mouse", 22));
+        let text = gtk::Label::new(None);
+        root.append(&text);
+        let badge = badge(28);
+        root.append(&badge);
+        UsesMark { root, text, badge }
+    }
+
+    /// `used` = number (from 0) and lighting of the profile in use, `None` when not known.
+    pub fn set(&self, used: Option<(u32, &[Look])>, other: bool, tip: &str) {
+        self.text.set_text(if used.is_some() { "Miš koristi" } else { "Profil miša nije poznat" });
+        set_badge(&self.badge, used.map(|u| u.1).unwrap_or(&[]), used.map(|u| u.0));
+        if other || used.is_none() {
+            self.root.add_css_class("other");
+        } else {
+            self.root.remove_css_class("other");
+        }
+        crate::svg::set_tip(&self.root, tip);
+    }
+}
+
 thread_local! {
     /// Tests answer the colour picker themselves (no real picker window opens).
     static PICK_HOOK: RefCell<Option<PickHook>> = const { RefCell::new(None) };

@@ -199,7 +199,7 @@ pub fn led_mode_text(m: LedMode) -> String {
 /// G502 HERO LED names by index: zone 1 (index 0) is the "G" logo, zone 2 (index 1) the DPI
 /// dashes (confirmed by the person on the real mouse, 2026-12-29).
 /// After "Vrati prvu kopiju" when some values could not come back (never "everything is back").
-pub const MOUSE_RESTORED_EXCEPT: &str = "Vraćeno je sve osim vrijednosti koje miš više ne prima. Što je ostalo, piše ispod.";
+pub const MOUSE_RESTORED_EXCEPT: &str = "Nije sve vraćeno";
 
 pub fn g502_led_name(index: u32) -> String {
     match index {
@@ -209,9 +209,9 @@ pub fn g502_led_name(index: u32) -> String {
     }
 }
 
-pub const MOUSE_BUSY: &str = "Miš je zauzet. Pričekaj trenutak pa pokušaj ponovno.";
+pub const MOUSE_BUSY: &str = "Zauzeto, pokušaj ponovno";
 /// The mouse is away while changes are not written yet.
-pub const CHANGES_WAIT: &str = "Miš nije spojen. Nezapisane promjene čekaju dok ga ne spojiš.";
+pub const CHANGES_WAIT: &str = "Spoji miš, promjene čekaju";
 pub const RESTORE_NEEDS_MOUSE: &str = "Spoji miš i pritisni F5.";
 
 pub fn profile_title(index: u32) -> String {
@@ -245,20 +245,20 @@ pub fn write_question(n: usize) -> String {
 /// One-line success message after a mouse write or after "Vrati prvu kopiju".
 pub fn mouse_done(restoring: bool) -> &'static str {
     if restoring {
-        "Vraćeno. Miš opet ima postavke iz prve kopije."
+        "Vraćeno"
     } else {
-        "Zapisano. Isprobaj promjenu na mišu."
+        "Zapisano"
     }
 }
 
 /// One-line success message for the headset.
 pub fn headset_done(restoring: bool, done: &[String]) -> String {
     if restoring {
-        return "Vraćeno. Slušalice opet imaju postavke iz prve kopije.".into();
+        return "Vraćeno".into();
     }
     match done {
         [one] => sentence(&format!("Zapisano i provjereno: {one}")),
-        _ => "Zapisano i provjereno: slušalice javljaju isto.".into(),
+        _ => "Zapisano i provjereno.".into(),
     }
 }
 
@@ -276,7 +276,8 @@ pub fn sentence(text: &str) -> String {
 pub fn headset_success(restoring: bool, done: &[String], first_copy_created: bool) -> String {
     let mut t = headset_done(restoring, done);
     if first_copy_created {
-        t.push_str(" Prva kopija slušalica je spremljena.");
+        t = sentence(&t);
+        t.push_str(" Prva kopija spremljena.");
     }
     t
 }
@@ -303,7 +304,7 @@ pub const LIVE_UNKNOWN: &str = "Aktivni profil i razina nisu poznati";
 
 /// ratbagd holds values that did not reach the mouse; only plugging the mouse in again makes it
 /// read the mouse.
-pub const UNWRITTEN: &str = "Servis za miš drži postavke koje nisu stigle na miš, pa ono što ovdje vidiš možda nije na njemu. Odspoji miš s USB-a, ponovno ga spoji i pritisni F5.";
+pub const UNWRITTEN: &str = "Zapis nije stigao na miš. Odspoji miš, spoji ga i pritisni F5.";
 
 /// Top of the DPI card, e.g. "Miš sada: profil 4, 2950 DPI". Indexes counted from 0.
 pub fn mouse_now(profile: u32, level: u32, dpi: Option<&str>) -> String {

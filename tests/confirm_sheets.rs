@@ -57,11 +57,11 @@ fn every_written_change_has_its_row() {
     // Every kind of write has a row of its own kind.
     let kinds = [
         ("Brzina javljanja: iz 1000 Hz u 500 Hz", true),
-        ("Razina 4: iz 6400 DPI u 7000 DPI. 6400 se poslije ne može vratiti.", true),
+        ("Razina 4: iz 6400 DPI u 7000 DPI. Nema povratka na 6400", true),
         ("G6: iz ", true),
         ("Crtice, efekt: iz Izmjena boja u Disanje", true),
         ("Logo: iz #FFDC00 u #E01B24", true),
-        ("Razina 2: iz uključeno u isključeno. 2950 se poslije ne može vratiti.", true),
+        ("Razina 2: iz uključeno u isključeno. Nema povratka na 2950", true),
         ("Razina 5: iz isključeno u uključeno", true),
         ("Zadana razina: iz razina 1 (1050 DPI) u razina 3 (4750 DPI)", true),
     ];
@@ -76,7 +76,7 @@ fn every_written_change_has_its_row() {
     assert_eq!(u.len(), s.len(), "{s:#?}");
     // Restore: the rows are exactly what is written back.
     let (ops, _) = edit::restore_plan(&e, &base);
-    assert_eq!(confirm::mouse_restore_sheet(&e, &base).rows().count(), ops.len());
+    assert_eq!(confirm::mouse_restore_sheet(&e, &base, Some(3)).rows().count(), ops.len());
 }
 
 /// How each value is shown.
@@ -116,7 +116,7 @@ fn warnings_are_text() {
     // The profile in use is written too, so the warning says when the others are felt.
     assert_eq!(sheet.warning.as_deref(), Some("Miš koristi profil 4. Promjene u profilima 1 i 2 osjetit ćeš kad ih uključiš."));
     let warns: Vec<String> = sheet.rows().filter_map(|r| r.warn.clone()).collect();
-    assert_eq!(warns, ["6400 se poslije ne može vratiti.", "2950 se poslije ne može vratiti."]);
+    assert_eq!(warns, ["Nema povratka na 6400", "Nema povratka na 2950"]);
     let mut one = base.clone();
     one.profiles[0].resolutions[3].dpi = Dpi::Single(7000);
     let s = confirm::write_sheet(&base, &one, Some(3));
@@ -137,11 +137,11 @@ fn restore_sheets() {
     let mut now = copy.clone();
     now.profiles[3].resolutions[1].dpi = Dpi::Single(3000);
     now.profiles[1].leds[0].color = (255, 120, 0);
-    let s = confirm::mouse_restore_sheet(&now, &copy);
+    let s = confirm::mouse_restore_sheet(&now, &copy, Some(3));
     assert!(s.restoring && s.device == Device::Mouse && s.warning.is_none());
     assert_eq!(s.sentences(), ["Logo: iz #FF7800 u #00DCFF"]);
     assert_eq!(s.notes.len(), 1);
-    assert!(s.notes[0].contains("2950") && s.notes[0].contains("Ostaje 3000"));
+    assert!(s.notes[0].contains("2950") && s.notes[0].contains("ostaje 3000"));
     assert!(matches!(edit::restore_plan(&now, &copy).0[..], [WriteOp::LedColor { .. }]));
 
     let mut f = FakeG733::new();
@@ -289,4 +289,36 @@ fn restore_sheet_names_an_unreadable_part() {
     now.eq_info = None;
     let sheet = confirm::headset_restore_sheet(&now, &copy);
     assert!(sheet.rows().next().is_some() || !sheet.notes.is_empty(), "nothing about the equalizer");
+}
+
+/// The corner mark: the profile the mouse uses, "other" when anything goes elsewhere or it is
+/// not known; also when restoring.
+#[test]
+fn sheet_says_which_profile_the_mouse_uses() {
+    let base = sample_g502();
+    let mut e = base.clone();
+    e.profiles[0].report_rate = Some(500);
+    let used = |u| confirm::write_sheet(&base, &e, u).used.expect("mouse sheet");
+    let other = used(Some(3));
+    assert!(other.other);
+    assert_eq!(other.profile.map(|p| p.0), Some(3));
+    assert!(!used(Some(0)).other, "writing the profile in use");
+    let unknown = used(None);
+    assert!(unknown.other && unknown.profile.is_none(), "not known is never shown as fine");
+    let back = confirm::mouse_restore_sheet(&e, &base, Some(3));
+    assert!(back.used.is_some_and(|u| u.other && u.profile.map(|p| p.0) == Some(3)));
+}
+
+/// Tiles carry a short tag and keep the full name for the tooltip.
+#[test]
+fn tiles_have_short_tags_and_full_names() {
+    let base = sample_g502();
+    let mut e = base.clone();
+    e.profiles[1].resolutions[3].dpi = Dpi::Single(2500);
+    let _ = lhub::levels::make_default(&mut e.profiles[1], 3);
+    e.profiles[1].buttons[5].mapping = Mapping::Special((1 << 30) + 13);
+    let sheet = confirm::write_sheet(&base, &e, Some(3));
+    let mut got: Vec<(&str, &str, &str)> = sheet.rows().map(|r| (r.icon, r.tag.as_str(), r.name.as_str())).collect();
+    got.sort();
+    assert_eq!(got, [("", "G6", "G6"), ("gauge", "R4", "Razina 4"), ("star", "", "Zadana razina")]);
 }

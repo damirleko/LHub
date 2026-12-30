@@ -202,5 +202,5 @@ fn restore_says_that_the_default_stays() {
     r[1].default = true;
     let (ops, lost) = edit::restore_plan(&now, &copy);
     assert!(ops.is_empty(), "{ops:?}");
-    assert!(lost.iter().any(|l| l == "Profil 4 · Zadana DPI razina: ostaje razina 2, jer razina 1 ostaje isključena."), "{lost:?}");
+    assert!(lost.iter().any(|l| l == "Profil 4 · Zadana: ostaje R2, jer R1 ostaje isključena"), "{lost:?}");
 }
