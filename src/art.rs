@@ -126,10 +126,15 @@ pub fn mouse_svg(p: Option<&Profile>) -> String {
     recolor(&s, "zona-crtice", "fill", look(MOUSE_DASHES_LED))
 }
 
+/// The light along the top of the microphone: core and glow when muted, then when live.
+const MIC_MUTED: &str = "#FF5A4D";
+const MIC_LIVE: &str = "#86D993";
+
 /// The headset drawing: the upper and the lower part of each light line in the colour of their
 /// zone; the "G" is only a mark, the headset has no light there. Switched off (`state` None):
-/// both zones off.
-pub fn headset_svg(state: Option<&G733State>) -> String {
+/// both zones off. `muted`: the microphone is drawn lit red or green, unlit when unknown (the
+/// headset itself has no such light).
+pub fn headset_svg(state: Option<&G733State>, muted: Option<bool>) -> String {
     let look = |place: ZonePlace| {
         state
             .and_then(|s| s.zones.iter().find(|z| g733::zone_place(z) == place).and_then(|z| s.light(z.index)))
@@ -137,7 +142,15 @@ pub fn headset_svg(state: Option<&G733State>) -> String {
             .unwrap_or(Look::Off)
     };
     let s = recolor(HEADSET_SVG, "zona-gornje", "stroke", look(ZonePlace::Upper));
-    recolor(&s, "zona-donje", "stroke", look(ZonePlace::Lower))
+    let s = recolor(&s, "zona-donje", "stroke", look(ZonePlace::Lower));
+    let Some(muted) = muted else { return s };
+    let color = if muted { MIC_MUTED } else { MIC_LIVE };
+    let light = format!(
+        "<g id=\"mikrofon-svjetlo\" stroke=\"{color}\" fill=\"none\" stroke-linecap=\"round\">\
+         <path filter=\"url(#hf)\" stroke-width=\"30\" d=\"M95 1618L200 1645\"/>\
+         <path stroke-width=\"13\" d=\"M95 1618L200 1645\"/></g></svg>"
+    );
+    s.replacen("</svg>", &light, 1)
 }
 
 // ---------------------------------------------------------------------------

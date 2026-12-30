@@ -249,6 +249,8 @@ pub struct Ui {
     pub live_polling: Cell<bool>,
     /// G733 state read over HID++ (`None` = not read yet).
     pub g733: RefCell<Option<Result<G733State, ReadError>>>,
+    /// The light on the drawn microphone.
+    pub mic_light: headset_card::MicLight,
     /// A headset read/write is running (HID++ requests must not overlap).
     pub headset_busy: Cell<bool>,
     pub backup_dir: Option<PathBuf>,
@@ -457,6 +459,7 @@ pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: boo
         live: RefCell::new(mouse_card::LiveState::Unread),
         live_polling: Cell::new(false),
         g733: RefCell::new(None),
+        mic_light: Default::default(),
         headset_busy: Cell::new(false),
         backup_dir: backup::default_dir().ok(),
         demo_mouse,
@@ -509,6 +512,7 @@ pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: boo
     let u = ui.clone();
     hs_restore.connect_clicked(move |_| headset_card::on_restore(&u));
     finish_before_closing(&ui);
+    headset_card::watch_mic(&ui);
     ui
 }
 

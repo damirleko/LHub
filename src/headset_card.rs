@@ -2,7 +2,9 @@
 //! colours, tiles for the upper and lower LEDs and auto power-off on the right, the sidetone at the
 //! microphone, the equalizer presets and the 10-band equalizer below. Battery from
 //! headsetcontrol, everything else over HID++ 2.0. "Čisti mikrofon" under the sidetone is a
-//! PipeWire filter on the computer (`lhub::mic`), so it works with the headset off too.
+//! PipeWire filter on the computer (`lhub::mic`), so it works with the headset off too. The
+//! drawn microphone is lit red when muted and green when live, with a small sign under it; that
+//! comes from the sound itself (`lhub::mic_live`), heard only while the page can be seen.
 //!
 //! Everything shown is read from the headset. A switched-off headset is grey with its controls
 //! off and no battery value. Sliders write when released; every write is read back and compared
@@ -190,6 +192,11 @@ pub fn set_dragging(on: bool) {
 /// A quiet check may run: the headset page is open, the window can be seen, nothing is being
 /// written or read, and no slider is held.
 pub fn poll_allowed(ui: &Ui) -> bool {
+    page_seen(ui) && !ui.headset_busy.get() && !DRAGGING.with(|d| d.get())
+}
+
+/// The headset page is open and the window can be seen.
+fn page_seen(ui: &Ui) -> bool {
     let page = ui.stack.visible_child_name().as_deref() == Some("slusalice");
     let seen = ui.window.is_visible()
         && ui.window.is_mapped()
@@ -199,7 +206,118 @@ pub fn poll_allowed(ui: &Ui) -> bool {
             .and_downcast::<gdk::Toplevel>()
             .map(|t| !t.state().intersects(gdk::ToplevelState::MINIMIZED | gdk::ToplevelState::SUSPENDED))
             .unwrap_or(true);
-    page && seen && !ui.headset_busy.get() && !DRAGGING.with(|d| d.get())
+    page && seen
+}
+
+// ---------------------------------------------------------------------------
+// The light on the drawn microphone
+// ---------------------------------------------------------------------------
+
+/// What tells whether the microphone is muted (`None` = unknown); dropping it ends the listening.
+pub type Feed = Box<dyn Fn() -> Option<bool>>;
+
+/// Demo mode never listens: `LHUB_DEMO_MIKROFON=ugasen` or `ukljucen`; anything else is unknown.
+#[cfg_attr(test, allow(dead_code))]
+fn demo_listen() -> Feed {
+    let muted = match std::env::var("LHUB_DEMO_MIKROFON").as_deref() {
+        Ok("ugasen") => Some(true),
+        Ok("ukljucen") => Some(false),
+        _ => None,
+    };
+    Box::new(move || muted)
+}
+
+/// Tests can never reach the real sound system.
+fn listen() -> Feed {
+    #[cfg(test)]
+    return crate::ui_tests::fake_listen();
+    #[cfg(not(test))]
+    if demo() {
+        demo_listen()
+    } else {
+        let l = lhub::mic_live::listen();
+        Box::new(move || l.muted())
+    }
+}
+
+#[derive(Default)]
+pub struct MicLight {
+    /// Held while the page can be seen and the headset is on.
+    feed: RefCell<Option<Feed>>,
+    muted: Cell<Option<bool>>,
+    /// Puts `muted` on the drawing now on the page.
+    show: RefCell<Option<Rc<dyn Fn()>>>,
+}
+
+/// How often the microphone's state is put on the page, and listening started or ended.
+const LIGHT_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Follows the microphone for as long as the window lives.
+pub fn watch_mic(ui: &Rc<Ui>) {
+    let weak = Rc::downgrade(ui);
+    glib::timeout_add_local(LIGHT_EVERY, move || match weak.upgrade() {
+        Some(ui) => {
+            update_mic_light(&ui);
+            glib::ControlFlow::Continue
+        }
+        None => glib::ControlFlow::Break,
+    });
+    // A closed window ends the listening at once: the program may end before the next look.
+    let weak = Rc::downgrade(ui);
+    ui.window.connect_unmap(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            ui.mic_light.feed.borrow_mut().take();
+        }
+    });
+}
+
+fn update_mic_light(ui: &Ui) {
+    // The narrow window has no drawing, and a headset that is off has no microphone.
+    let wanted = page_seen(ui) && ui.wide.get() && matches!(*ui.g733.borrow(), Some(Ok(_)));
+    let muted = {
+        let mut feed = ui.mic_light.feed.borrow_mut();
+        if wanted {
+            feed.get_or_insert_with(listen)()
+        } else {
+            *feed = None;
+            None
+        }
+    };
+    if ui.mic_light.muted.replace(muted) != muted {
+        let show = ui.mic_light.show.borrow().clone();
+        if let Some(show) = show {
+            show();
+        }
+    }
+}
+
+/// Puts the state on the drawing (`drawing`, on `area`) and on the sign under the microphone.
+fn mic_light_on_stage(ui: &Rc<Ui>, drawing: &Rc<svg::Drawing>, area: &gtk::DrawingArea, sign: &gtk::Box) {
+    let icon = svg::icon("mic", 18);
+    sign.append(&icon);
+    icon.set_hexpand(true);
+    let weak = Rc::downgrade(ui);
+    let (drawing, area, sign) = (drawing.clone(), area.downgrade(), sign.downgrade());
+    let show: Rc<dyn Fn()> = Rc::new(move || {
+        let (Some(ui), Some(area), Some(sign)) = (weak.upgrade(), area.upgrade(), sign.upgrade()) else { return };
+        let state = current(&ui);
+        let muted = ui.mic_light.muted.get().filter(|_| state.is_some());
+        if let Some(s) = &state {
+            if drawing.set(art::headset_svg(Some(s), muted)) {
+                area.queue_draw();
+            }
+        }
+        sign.set_visible(muted.is_some());
+        let Some(muted) = muted else { return };
+        let name = if muted { "micoff" } else { "mic" };
+        svg::set_icon(&icon, name);
+        icon.set_widget_name(&format!("icon-{name}"));
+        sign.remove_css_class(if muted { "live" } else { "muted" });
+        sign.add_css_class(if muted { "muted" } else { "live" });
+        set_tip(&sign, if muted { "Mikrofon je ugašen" } else { "Mikrofon je uključen" });
+    });
+    show();
+    *ui.mic_light.show.borrow_mut() = Some(show);
 }
 
 /// Every `POLL_EVERY` while the page is open: reads (only reads) whether the headset is on and
@@ -537,6 +655,7 @@ fn render_cards(ui: &Rc<Ui>) {
     LIVE.with(|l| *l.borrow_mut() = None);
     PARTS.with(|p| *p.borrow_mut() = None);
     PICKERS.with(|p| p.borrow_mut().clear());
+    ui.mic_light.show.borrow_mut().take();
     let state = ui.g733.borrow().clone();
     remember_read(ui);
     let wide = ui.wide.get();
@@ -592,7 +711,7 @@ fn render_cards(ui: &Rc<Ui>) {
 
     // The drawing in the zones' colours (grey when off).
     let drawing = Rc::new(svg::Drawing::default());
-    drawing.set(art::headset_svg(if on { shown.as_ref() } else { None }));
+    drawing.set(art::headset_svg(if on { shown.as_ref() } else { None }, None));
 
     let mut tiles_right: Vec<(gtk::Widget, Option<(f64, f64)>)> = Vec::new();
     let mut sidetone: Option<gtk::Widget> = None;
@@ -624,7 +743,12 @@ fn render_cards(ui: &Rc<Ui>) {
     if wide {
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         top.set_vexpand(true);
-        let stage = build_stage(&stage_area, drawing.clone(), &tiles_right, (&mic, sidetone.as_ref()), !on);
+        // The sign under the microphone: red and crossed out when muted, green when live.
+        let sign = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        sign.set_widget_name("hs-mic-sign");
+        sign.add_css_class("micsign");
+        let stage = build_stage(&stage_area, drawing.clone(), &tiles_right, (&mic, sidetone.as_ref()), &sign, !on);
+        mic_light_on_stage(ui, &drawing, &stage_area, &sign);
         // The battery in the top right corner, over the stage (as in the picture).
         stage.add_overlay(&battery);
         top.append(&stage);
@@ -652,8 +776,8 @@ fn render_cards(ui: &Rc<Ui>) {
     }
     {
         let (d, a) = (drawing.clone(), stage_area.clone());
-        up.push(Box::new(move |_, s| {
-            if d.set(art::headset_svg(Some(s))) {
+        up.push(Box::new(move |ui, s| {
+            if d.set(art::headset_svg(Some(s), ui.mic_light.muted.get())) {
                 a.queue_draw();
             }
         }));
@@ -684,6 +808,7 @@ fn render_cards(ui: &Rc<Ui>) {
         LIVE.with(|l| *l.borrow_mut() = Some(Live { shape: shape(ui, s), update: up }));
     }
     update_save(ui);
+    update_mic_light(ui);
 }
 
 /// Every control under `w` is switched off (the page itself keeps scrolling).
@@ -718,14 +843,19 @@ fn hs_geom(w: f64, h: f64) -> (f64, f64, f64) {
 const RIGHT_Y: [f64; 3] = [0.35, 0.59, 0.83];
 const MIC_Y: f64 = 0.78;
 const MIC_ANCHOR: (f64, f64) = (110.0, 1600.0);
+/// The sign under the microphone: the centre and the top of it on the drawing, and its size.
+const SIGN_AT: (f64, f64) = (136.0, 1680.0);
+const SIGN_SIZE: (f64, f64) = (22.0, 35.0);
 
 /// The headset drawing with the tiles right and the microphone's left, and lines to the parts.
 /// `mic`: the left column and the sidetone tile in it that the line starts from.
+/// `sign`: under the drawn microphone; on a low stage it moves up just enough to stay on it.
 fn build_stage(
     area: &gtk::DrawingArea,
     drawing: Rc<svg::Drawing>,
     right: &[(gtk::Widget, Option<(f64, f64)>)],
     (column, sidetone): (&gtk::Box, Option<&gtk::Widget>),
+    sign: &gtk::Box,
     grey: bool,
 ) -> gtk::Overlay {
     let (hw, hh) = art::HEADSET_SIZE;
@@ -751,6 +881,8 @@ fn build_stage(
     column.set_size_request(MIC_W as i32, -1);
     o.add_overlay(column);
     placed.push((column.clone().upcast(), false, 0));
+    o.add_overlay(sign);
+    let sign = sign.clone().upcast::<gtk::Widget>();
     let sidetone = sidetone.cloned();
     if sidetone.is_some() {
         lines.push((false, 0, MIC_ANCHOR));
@@ -764,6 +896,12 @@ fn build_stage(
     o.connect_get_child_position(move |o, child| {
         let (s, ox, oy) = hs_geom(o.width() as f64, o.height() as f64);
         let (dw, dh) = (s * hw, s * hh);
+        if *child == sign {
+            let size = (96.0 * s).clamp(SIGN_SIZE.0, SIGN_SIZE.1).round();
+            let x = ox + SIGN_AT.0 * s - size / 2.0;
+            let y = (oy + SIGN_AT.1 * s).min(o.height() as f64 - size);
+            return Some(gdk::Rectangle::new(x.round() as i32, y.round() as i32, size as i32, size as i32));
+        }
         let (_, right, i) = placed.iter().find(|(c, _, _)| c == child)?;
         let (_, nat) = child.preferred_size();
         let h = nat.height();
