@@ -586,7 +586,7 @@ fn mapping_value(m: &Mapping) -> Option<PropValue> {
 /// Waiting times around a write.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
-    /// Pause before reading the mouse back.
+    /// Pause before reading the mouse back again, or for the first time after a failed write.
     pub settle: Duration,
     /// Longest wait for every profile's IsDirty to become false after Commit.
     pub dirty_timeout: Duration,
@@ -599,7 +599,7 @@ impl Timing {
     pub const REAL: Timing = Timing {
         settle: Duration::from_millis(300),
         dirty_timeout: Duration::from_secs(10),
-        dirty_poll: Duration::from_millis(200),
+        dirty_poll: Duration::from_millis(20),
     };
     /// For tests with the fake ratbagd.
     pub const TEST: Timing = Timing {
@@ -897,10 +897,11 @@ fn release_active_levels(fresh: &Mouse, expected: &Mouse, ops: &[WriteOp]) -> Ve
     all
 }
 
-/// Re-reads after writing, waiting `settle` for the mouse/ratbagd to catch up, and compares.
+/// Re-reads after writing and compares. A confirmed write is read at once; after a failed one, or
+/// before the second try, `settle` gives the mouse/ratbagd time to catch up.
 fn read_back_and_verify(bus: &dyn RatbagBus, expected: &Mouse, settle: Duration, out: &mut Outcome) {
     for attempt in 0..2 {
-        if !settle.is_zero() {
+        if attempt == 1 || out.error.is_some() {
             std::thread::sleep(settle);
         }
         match read_ready(bus) {

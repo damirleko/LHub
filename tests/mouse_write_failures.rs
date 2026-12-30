@@ -2,7 +2,8 @@
 
 mod common;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
 
 use lhub::backup;
 use lhub::edit::{self, Timing};
@@ -190,4 +191,108 @@ fn failed_restore_can_be_repeated() {
     let out = edit::restore_first_copy(&bus, Some(&mut hw), &dir, Timing::TEST);
     assert!(out.ok() && out.wrote, "{:?}", out.error);
     assert_eq!(bus.committed.borrow().profiles[1].report_rate, Some(1000));
+}
+
+/// What goes wrong in the first read of the mouse after Commit.
+#[derive(Clone, Copy, PartialEq)]
+enum FirstRead {
+    Good,
+    Fails,
+    Differs,
+}
+
+/// Notes when Commit was called and when the mouse was read after it.
+struct Timed {
+    inner: FakeRatbag,
+    first_read: FirstRead,
+    commit_fails: bool,
+    committed_at: Cell<Option<Instant>>,
+    /// Start of every read of the whole mouse after Commit.
+    reads: RefCell<Vec<Instant>>,
+}
+
+impl Timed {
+    fn new(first_read: FirstRead, commit_fails: bool) -> Timed {
+        let inner = FakeRatbag::new(sample_g502()).with_real(3, 1);
+        Timed { inner, first_read, commit_fails, committed_at: Cell::new(None), reads: RefCell::default() }
+    }
+
+    fn write_report_rate(&self, name: &str, settle: Duration) -> edit::Outcome {
+        let mut hw = HidppMouse::new(self.inner.hw());
+        let base = read(self);
+        let mut e = base.clone();
+        e.profiles[1].report_rate = Some(500);
+        let timing = Timing { settle, ..Timing::TEST };
+        edit::apply_changes(self, Some(&mut hw), &temp_dir(name), &base, &e, timing)
+    }
+}
+
+impl PropertyBus for Timed {
+    fn get_all(&self, p: &str, i: &str) -> Result<Props, BusError> {
+        let committed = self.committed_at.get().is_some();
+        if committed && i == iface::DEVICE {
+            self.reads.borrow_mut().push(Instant::now());
+            if self.first_read == FirstRead::Fails && self.reads.borrow().len() == 1 {
+                return Err(BusError::Call("lost".into()));
+            }
+        }
+        let mut r = self.inner.get_all(p, i)?;
+        if self.first_read == FirstRead::Differs && self.reads.borrow().len() == 1 && r.contains_key("ReportRate") {
+            r.insert("ReportRate".into(), PropValue::U32(125));
+        }
+        Ok(r)
+    }
+}
+
+impl RatbagBus for Timed {
+    fn set_property(&self, p: &str, i: &str, n: &str, v: PropValue) -> Result<(), BusError> {
+        self.inner.set_property(p, i, n, v)
+    }
+    fn call_u32(&self, p: &str, i: &str, m: &str) -> Result<u32, BusError> {
+        let r = self.inner.call_u32(p, i, m);
+        if m != "Commit" {
+            return r;
+        }
+        self.committed_at.set(Some(Instant::now()));
+        if self.commit_fails {
+            Ok(1)
+        } else {
+            r
+        }
+    }
+}
+
+#[test]
+fn a_confirmed_write_is_read_back_at_once() {
+    let settle = Duration::from_secs(10);
+    let bus = Timed::new(FirstRead::Good, false);
+    let start = Instant::now();
+    let out = bus.write_report_rate("at-once", settle);
+    let took = start.elapsed();
+    assert!(out.ok(), "{:?} {:?}", out.error, out.mismatches);
+    assert_eq!(out.readback.as_ref().unwrap().profiles[1].report_rate, Some(500));
+    assert!(took < settle / 2, "waited although the write was confirmed: {took:?}");
+}
+
+#[test]
+fn a_bad_first_read_is_repeated_after_the_settle_pause() {
+    let settle = Duration::from_millis(100);
+    for (kind, first_read) in [("read fails", FirstRead::Fails), ("values differ", FirstRead::Differs)] {
+        let bus = Timed::new(first_read, false);
+        let out = bus.write_report_rate("retry", settle);
+        assert!(out.ok(), "{kind}: {:?} {:?}", out.error, out.mismatches);
+        let reads = bus.reads.borrow();
+        assert_eq!(reads.len(), 2, "{kind}");
+        assert!(reads[1] - reads[0] >= settle, "{kind}: {:?}", reads[1] - reads[0]);
+    }
+}
+
+#[test]
+fn a_failed_commit_still_waits_before_reading_back() {
+    let settle = Duration::from_millis(100);
+    let bus = Timed::new(FirstRead::Good, true);
+    let out = bus.write_report_rate("refused", settle);
+    assert!(out.error.is_some());
+    let waited = bus.reads.borrow()[0] - bus.committed_at.get().unwrap();
+    assert!(waited >= settle, "{waited:?}");
 }
