@@ -1,29 +1,17 @@
 //! Step 4b tests: the DPI level tiles and switches, checked against the fake mouse.
 
-use std::path::PathBuf;
+mod common;
 
 use lhub::edit;
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::levels;
-use lhub::mouse::{self, Mouse, MouseStatus};
+use lhub::mouse::{self, Mouse};
 use lhub::onboard::{self, HidppMouse};
 
-const NOW: edit::Timing = edit::Timing::TEST;
+use common::{read, temp_dir, NOW};
+
 /// "Profil 2" of the sample: 400, 800 (aktivna), 1600 (zadana), 2400, 100 (isključena).
 const P2: usize = 1;
-
-fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lhub-test-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    d
-}
-
-fn read(bus: &FakeRatbag) -> Mouse {
-    match mouse::read_mouse(bus) {
-        MouseStatus::Ready(m) => m,
-        other => panic!("not ready: {other:?}"),
-    }
-}
 
 fn active(m: &Mouse) -> Vec<u32> {
     m.profiles[P2].resolutions.iter().filter(|r| r.active).map(|r| r.index).collect()

@@ -1,26 +1,15 @@
 //! Failures found in the mouse writing path: failed writes, partial reads and partial copies.
 
-use std::cell::Cell;
-use std::path::PathBuf;
+mod common;
 
+use std::cell::Cell;
 use lhub::backup;
 use lhub::edit::{self, Timing};
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::mouse::*;
 use lhub::onboard::HidppMouse;
 
-fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lhub-review-mouse-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    d
-}
-
-fn read(bus: &dyn PropertyBus) -> Mouse {
-    match read_mouse(bus) {
-        MouseStatus::Ready(m) => m,
-        other => panic!("not ready: {other:?}"),
-    }
-}
+use common::{read, temp_dir};
 
 /// Profile 4 in use on level 2; the change switches that level off.
 fn switch_off_the_level_in_use(base: &Mouse) -> Mouse {

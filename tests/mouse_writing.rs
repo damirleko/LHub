@@ -1,29 +1,17 @@
 //! Step 2 tests: changing the mouse through a fake ratbagd.
 
-use std::path::PathBuf;
+mod common;
 
 use lhub::backup;
 use lhub::edit::{self, WriteOp};
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::onboard::HidppMouse;
-use lhub::mouse::{self, Dpi, LedMode, MacroEvent, Mapping, Mouse, MouseStatus};
+use lhub::mouse::{Dpi, LedMode, MacroEvent, Mapping, Mouse};
 
-const NOW: edit::Timing = edit::Timing::TEST;
+use common::{read, temp_dir, NOW};
+
 const KEY_A: u32 = 30;
 const KEY_ALT: u32 = 56;
-
-fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lhub-test-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    d
-}
-
-fn read(bus: &FakeRatbag) -> Mouse {
-    match mouse::read_mouse(bus) {
-        MouseStatus::Ready(m) => m,
-        other => panic!("not ready: {other:?}"),
-    }
-}
 
 fn edit(m: &Mouse, f: impl FnOnce(&mut Mouse)) -> Mouse {
     let mut e = m.clone();
@@ -100,7 +88,6 @@ fn no_write_when_backup_cannot_be_saved() {
     assert!(out.error.as_deref().unwrap().contains("nije spremljena"));
     assert!(!out.wrote);
     assert!(bus.writes().is_empty(), "wrote without backup: {:?}", bus.writes());
-    let _ = std::fs::remove_file(&dir);
 }
 
 #[test]

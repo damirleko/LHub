@@ -1,32 +1,19 @@
 //! "Čisti mikrofon" against a fake pactl / systemctl / pw-cli and a temporary folder.
 //! Nothing here touches the real sound system or ~/.config.
 
+mod common;
+
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use lhub::headset::{CmdOutput, CommandRunner};
 use lhub::mic::{self, MicPaths};
 
+use common::new_temp_dir;
+
 const G733: &str = "alsa_input.usb-Logitech_G733_Gaming_Headset-00.mono-fallback";
 const LAPTOP: &str = "alsa_input.pci-0000_10_00.6.analog-stereo";
-
-struct Dir(PathBuf);
-
-impl Dir {
-    fn new(name: &str) -> Dir {
-        let p = std::env::temp_dir().join(format!("lhub-mic-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).unwrap();
-        Dir(p)
-    }
-}
-
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 /// The sound system: the filter's source exists while the service runs and our file is there.
 struct Fake {
@@ -49,13 +36,13 @@ struct Fake {
 }
 
 impl Fake {
-    fn new(dir: &Dir) -> Fake {
-        let plugin = dir.0.join("librnnoise_ladspa.so");
+    fn new(dir: &Path) -> Fake {
+        let plugin = dir.join("librnnoise_ladspa.so");
         std::fs::write(&plugin, "").unwrap();
         Fake {
             paths: MicPaths {
-                conf_dir: dir.0.join("pipewire/filter-chain.conf.d"),
-                wants_link: dir.0.join("systemd/user/default.target.wants/filter-chain.service"),
+                conf_dir: dir.join("pipewire/filter-chain.conf.d"),
+                wants_link: dir.join("systemd/user/default.target.wants/filter-chain.service"),
                 plugin,
                 node_wait: Duration::from_millis(30),
                 node_step: Duration::from_millis(1),
@@ -198,7 +185,7 @@ fn assert_untouched(f: &Fake, why: &str) {
 
 #[test]
 fn off_the_first_time() {
-    let d = Dir::new("first");
+    let d = new_temp_dir("first");
     let f = Fake::new(&d);
     let s = mic::status(&f, &f.paths);
     assert!(!s.on && s.available);
@@ -207,7 +194,7 @@ fn off_the_first_time() {
 
 #[test]
 fn enable_writes_starts_and_takes_the_default() {
-    let d = Dir::new("enable");
+    let d = new_temp_dir("enable");
     let f = Fake::new(&d);
     mic::enable(&f, &f.paths, 50).unwrap();
     assert_eq!(*f.default.borrow(), mic::NODE_NAME);
@@ -234,7 +221,7 @@ fn enable_writes_starts_and_takes_the_default() {
 
 #[test]
 fn enable_again_keeps_the_remembered_source() {
-    let d = Dir::new("again");
+    let d = new_temp_dir("again");
     let f = Fake::new(&d);
     mic::enable(&f, &f.paths, 50).unwrap();
     mic::enable(&f, &f.paths, 70).unwrap();
@@ -245,7 +232,7 @@ fn enable_again_keeps_the_remembered_source() {
 
 #[test]
 fn disable_restores_everything() {
-    let d = Dir::new("disable");
+    let d = new_temp_dir("disable");
     let f = Fake::new(&d);
     *f.default.borrow_mut() = LAPTOP.into();
     mic::enable(&f, &f.paths, 50).unwrap();
@@ -257,7 +244,7 @@ fn disable_restores_everything() {
 
 #[test]
 fn disable_leaves_a_default_the_user_changed() {
-    let d = Dir::new("changed");
+    let d = new_temp_dir("changed");
     let f = Fake::new(&d);
     mic::enable(&f, &f.paths, 50).unwrap();
     *f.default.borrow_mut() = LAPTOP.into();
@@ -269,7 +256,7 @@ fn disable_leaves_a_default_the_user_changed() {
 
 #[test]
 fn disable_when_the_remembered_source_is_gone() {
-    let d = Dir::new("gone");
+    let d = new_temp_dir("gone");
     let f = Fake::new(&d);
     mic::enable(&f, &f.paths, 50).unwrap();
     f.sources.borrow_mut().retain(|s| s != G733);
@@ -279,7 +266,7 @@ fn disable_when_the_remembered_source_is_gone() {
 
 #[test]
 fn another_persons_file_keeps_the_service() {
-    let d = Dir::new("other");
+    let d = new_temp_dir("other");
     let f = Fake::new(&d);
     std::fs::create_dir_all(&f.paths.conf_dir).unwrap();
     let other = f.paths.conf_dir.join("10-moj.conf");
@@ -295,7 +282,7 @@ fn another_persons_file_keeps_the_service() {
 
 #[test]
 fn a_service_the_user_enabled_stays() {
-    let d = Dir::new("enabled");
+    let d = new_temp_dir("enabled");
     let f = Fake::new(&d);
     f.enabled.set(true);
     f.active.set(true);
@@ -307,7 +294,7 @@ fn a_service_the_user_enabled_stays() {
 
 #[test]
 fn a_file_with_our_name_that_is_not_ours() {
-    let d = Dir::new("notours");
+    let d = new_temp_dir("notours");
     let f = Fake::new(&d);
     std::fs::create_dir_all(&f.paths.conf_dir).unwrap();
     std::fs::write(f.file(), "tuđe").unwrap();
@@ -320,7 +307,7 @@ fn a_file_with_our_name_that_is_not_ours() {
 
 #[test]
 fn missing_package() {
-    let d = Dir::new("package");
+    let d = new_temp_dir("package");
     let f = Fake::new(&d);
     std::fs::remove_file(&f.paths.plugin).unwrap();
     assert!(!mic::status(&f, &f.paths).available);
@@ -330,7 +317,7 @@ fn missing_package() {
 
 #[test]
 fn no_headset_microphone() {
-    let d = Dir::new("nomic");
+    let d = new_temp_dir("nomic");
     let f = Fake::new(&d);
     f.sources.borrow_mut().retain(|s| !s.contains("G733"));
     let e = mic::enable(&f, &f.paths, 50).unwrap_err();
@@ -350,7 +337,7 @@ fn every_failed_step_of_enable_goes_back() {
     .iter()
     .enumerate()
     {
-        let d = Dir::new(&format!("fail{i}"));
+        let d = new_temp_dir(&format!("fail{i}"));
         let f = Fake::new(&d);
         f.fail_on(step, 1);
         let e = mic::enable(&f, &f.paths, 50).unwrap_err();
@@ -361,7 +348,7 @@ fn every_failed_step_of_enable_goes_back() {
 
 #[test]
 fn filter_that_does_not_appear_goes_back() {
-    let d = Dir::new("nonode");
+    let d = new_temp_dir("nonode");
     let f = Fake::new(&d);
     f.no_node.set(true);
     assert!(mic::enable(&f, &f.paths, 50).is_err());
@@ -370,7 +357,7 @@ fn filter_that_does_not_appear_goes_back() {
 
 #[test]
 fn a_file_that_cannot_be_written() {
-    let d = Dir::new("unwritable");
+    let d = new_temp_dir("unwritable");
     let f = Fake::new(&d);
     // A file where the folder should be.
     std::fs::create_dir_all(f.paths.conf_dir.parent().unwrap()).unwrap();
@@ -382,7 +369,7 @@ fn a_file_that_cannot_be_written() {
 #[test]
 fn every_failed_step_of_disable_goes_back() {
     for (i, step) in ["pactl set-default-source", "systemctl --user daemon-reload", "systemctl --user stop"].iter().enumerate() {
-        let d = Dir::new(&format!("off{i}"));
+        let d = new_temp_dir(&format!("off{i}"));
         let f = Fake::new(&d);
         mic::enable(&f, &f.paths, 40).unwrap();
         let before = f.text();
@@ -398,7 +385,7 @@ fn every_failed_step_of_disable_goes_back() {
 
 #[test]
 fn threshold_changes_without_a_restart() {
-    let d = Dir::new("live");
+    let d = new_temp_dir("live");
     let f = Fake::new(&d);
     mic::enable(&f, &f.paths, 50).unwrap();
     f.log.borrow_mut().clear();
@@ -418,7 +405,7 @@ fn threshold_changes_without_a_restart() {
 
 #[test]
 fn threshold_that_is_not_taken_restarts_the_filter() {
-    let d = Dir::new("deaf");
+    let d = new_temp_dir("deaf");
     let f = Fake::new(&d);
     mic::enable(&f, &f.paths, 50).unwrap();
     f.deaf.set(true);
@@ -428,7 +415,7 @@ fn threshold_that_is_not_taken_restarts_the_filter() {
 
 #[test]
 fn threshold_that_fails_keeps_the_old_one() {
-    let d = Dir::new("badlive");
+    let d = new_temp_dir("badlive");
     let f = Fake::new(&d);
     mic::enable(&f, &f.paths, 50).unwrap();
     f.deaf.set(true);
@@ -440,7 +427,7 @@ fn threshold_that_fails_keeps_the_old_one() {
 
 #[test]
 fn status_is_off_when_the_filter_is_not_running() {
-    let d = Dir::new("dead");
+    let d = new_temp_dir("dead");
     let f = Fake::new(&d);
     mic::enable(&f, &f.paths, 30).unwrap();
     f.active.set(false);
@@ -452,7 +439,7 @@ fn status_is_off_when_the_filter_is_not_running() {
 /// A power cut can leave a file with our name and nothing in it: that is no file at all.
 #[test]
 fn an_empty_file_with_our_name_is_no_file() {
-    let d = Dir::new("empty");
+    let d = new_temp_dir("empty");
     let f = Fake::new(&d);
     std::fs::create_dir_all(&f.paths.conf_dir).unwrap();
     std::fs::write(f.file(), "").unwrap();
@@ -464,7 +451,7 @@ fn an_empty_file_with_our_name_is_no_file() {
 
 #[test]
 fn enabled_only_for_now_still_gets_the_autostart() {
-    let d = Dir::new("runtime");
+    let d = new_temp_dir("runtime");
     let f = Fake::new(&d);
     f.runtime.set(true);
     mic::enable(&f, &f.paths, 50).unwrap();
@@ -476,7 +463,7 @@ fn enabled_only_for_now_still_gets_the_autostart() {
 /// PipeWire reads only *.conf, so a backup copy is not a reason to keep the service.
 #[test]
 fn only_other_conf_files_keep_the_service() {
-    let d = Dir::new("bak");
+    let d = new_temp_dir("bak");
     let f = Fake::new(&d);
     mic::enable(&f, &f.paths, 50).unwrap();
     std::fs::write(f.paths.conf_dir.join(format!("{}.bak", mic::CONF_NAME)), "x").unwrap();
@@ -487,7 +474,7 @@ fn only_other_conf_files_keep_the_service() {
 
 #[test]
 fn a_dead_filter_is_still_switched_on_and_can_be_switched_off() {
-    let d = Dir::new("broken");
+    let d = new_temp_dir("broken");
     let f = Fake::new(&d);
     mic::enable(&f, &f.paths, 30).unwrap();
     let s = mic::status(&f, &f.paths);
@@ -506,7 +493,7 @@ fn a_dead_filter_is_still_switched_on_and_can_be_switched_off() {
 
 #[test]
 fn status_says_when_another_microphone_is_the_default() {
-    let d = Dir::new("otherdefault");
+    let d = new_temp_dir("otherdefault");
     let f = Fake::new(&d);
     mic::enable(&f, &f.paths, 50).unwrap();
     *f.default.borrow_mut() = LAPTOP.into();
@@ -517,7 +504,7 @@ fn status_says_when_another_microphone_is_the_default() {
 
 #[test]
 fn status_says_when_the_headset_microphone_is_gone() {
-    let d = Dir::new("noprofile");
+    let d = new_temp_dir("noprofile");
     let f = Fake::new(&d);
     mic::enable(&f, &f.paths, 50).unwrap();
     // Another profile of the headset gives the source another name; the receiver out gives none.

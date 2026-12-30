@@ -1,6 +1,8 @@
 //! The real runner waits for the headset lock. A fake `headsetcontrol` stands in; no device.
 //! Alone in its file: it changes PATH and XDG_RUNTIME_DIR of the whole process.
 
+mod common;
+
 use std::os::unix::fs::PermissionsExt;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -8,16 +10,16 @@ use std::time::{Duration, Instant};
 use lhub::g733::{self, ReadError};
 use lhub::headset::{self, CommandRunner, SystemRunner};
 
+use common::new_temp_dir;
+
 #[test]
 fn headsetcontrol_waits_for_the_headset_lock() {
-    let d = std::env::temp_dir().join(format!("lhub-watch-runner-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
+    let d = new_temp_dir("runner");
     let tool = d.join("headsetcontrol");
     std::fs::write(&tool, "#!/bin/sh\necho ran\n").unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::env::set_var("PATH", &d);
-    std::env::set_var("XDG_RUNTIME_DIR", &d);
+    std::env::set_var("PATH", d.as_os_str());
+    std::env::set_var("XDG_RUNTIME_DIR", d.as_os_str());
 
     let (tx, rx) = mpsc::channel();
     let holder = std::thread::spawn(move || {
@@ -48,5 +50,4 @@ fn headsetcontrol_waits_for_the_headset_lock() {
     holder.join().unwrap();
     assert_eq!(err, ReadError::Busy);
     assert_eq!(err.text(), headset::BUSY);
-    std::fs::remove_dir_all(d).unwrap();
 }

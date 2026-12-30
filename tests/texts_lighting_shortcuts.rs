@@ -1,32 +1,20 @@
 //! Step 4c tests with the fake mouse: texts (7), the key note (6), mouse lighting (12) and
 //! "Druga tipka…" (17). The window checks for 1 and 6 are in the binary (`cargo test --bin`).
 
-use std::path::PathBuf;
+mod common;
 
 use lhub::edit;
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::keys::{self, Captured, Mods};
 use lhub::labels;
 use lhub::onboard::HidppMouse;
-use lhub::mouse::{self, LedMode, MacroEvent, Mapping, Mouse, MouseStatus};
+use lhub::mouse::{LedMode, MacroEvent, Mapping};
 
-const NOW: edit::Timing = edit::Timing::TEST;
+use common::{read, temp_dir, NOW};
+
 const KEY_T: u32 = 20;
 /// GTK on Linux reports evdev code + 8.
 const HW: u32 = 8;
-
-fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lhub-test-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    d
-}
-
-fn read(bus: &FakeRatbag) -> Mouse {
-    match mouse::read_mouse(bus) {
-        MouseStatus::Ready(m) => m,
-        other => panic!("not ready: {other:?}"),
-    }
-}
 
 // --- 7 ---------------------------------------------------------------------
 
@@ -147,5 +135,4 @@ fn captured_combo_is_written_as_macro_and_reads_back() {
     assert!(out.ok(), "{out:?}");
     assert!(bus.writes().iter().any(|w| w.contains("Mapping type=4")), "{:?}", bus.writes());
     assert_eq!(read(&bus).profiles[0].buttons[6].mapping, action);
-    let _ = std::fs::remove_dir_all(&dir);
 }

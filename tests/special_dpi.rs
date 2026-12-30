@@ -1,29 +1,17 @@
 //! Step 4g tests: DPI values the mouse has but libratbag does not list (they cannot be set
 //! again once changed), and the zone names. Everything runs on the fake mouse.
 
-use std::path::PathBuf;
+mod common;
 
 use lhub::edit;
 use lhub::fake::{g502_supported_dpi, sample_g502, FakeRatbag};
 use lhub::labels;
 use lhub::levels;
 use lhub::onboard::HidppMouse;
-use lhub::mouse::{self, Dpi, Mouse, MouseStatus, PropValue, RatbagBus};
+use lhub::mouse::{self, Dpi, Mouse, PropValue, RatbagBus};
 
-const NOW: edit::Timing = edit::Timing::TEST;
+use common::{read, temp_dir, NOW};
 
-fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lhub-test-{}-4g-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    d
-}
-
-fn read(bus: &FakeRatbag) -> Mouse {
-    match mouse::read_mouse(bus) {
-        MouseStatus::Ready(m) => m,
-        other => panic!("not ready: {other:?}"),
-    }
-}
 
 fn texts(from: &Mouse, to: &Mouse) -> Vec<String> {
     edit::change_list(from, to).iter().map(|c| c.text()).collect()
