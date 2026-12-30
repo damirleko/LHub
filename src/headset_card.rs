@@ -1658,7 +1658,9 @@ fn zero_bar(sc: &gtk::Scale, min: f64, max: f64) -> gtk::Overlay {
         let half = g.knob / 2.0;
         let (a, b) = if g.yv < g.y0 { (g.yv + half, g.y0) } else { (g.y0, g.yv - half) };
         if b - a >= 0.5 {
-            cr.set_source_rgb(0x61 as f64 / 255.0, 0xD6 as f64 / 255.0, 1.0);
+            // Off: as faint as the theme makes the other sliders' blue part (0.35 at half opacity).
+            let alpha = if sc.is_sensitive() { 1.0 } else { 0.175 };
+            cr.set_source_rgba(0x61 as f64 / 255.0, 0xD6 as f64 / 255.0, 1.0, alpha);
             cr.rectangle(g.x - 3.0, a, 6.0, b - a);
             let _ = cr.fill();
         }

@@ -782,6 +782,29 @@ fn headset_off_is_grey_and_disabled() {
     }
 }
 
+/// How many pixels of `w`, as drawn on the screen, have the app's full blue (#61D6FF).
+fn blue_pixels(window: &adw::ApplicationWindow, w: &gtk::Widget) -> usize {
+    let snapshot = gtk::Snapshot::new();
+    gtk::WidgetPaintable::new(Some(w)).snapshot(&snapshot, w.width() as f64, w.height() as f64);
+    let node = snapshot.to_node().expect("something drawn");
+    let texture = window.renderer().expect("renderer").render_texture(&node, None);
+    let mut downloader = gdk::TextureDownloader::new(&texture);
+    downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
+    let (bytes, _) = downloader.download_bytes();
+    bytes.chunks_exact(4).filter(|p| p[0].abs_diff(0x61) < 8 && p[1].abs_diff(0xD6) < 8 && p[2] > 0xF7 && p[3] > 0xF7).count()
+}
+
+/// The equalizer's bars are drawn by the app, not by the theme: they must fade with the rest.
+fn headset_off_greys_the_equalizer() {
+    let (window, ui) = headset_window();
+    assert!(blue_pixels(&window, &named(&ui, "hs-eq")) > 0, "on: blue bars");
+    *ui.g733.borrow_mut() = Some(Err(ReadError::Offline("ne odgovaraju".into())));
+    headset_card::render(&ui);
+    settle_layout(&window);
+    assert_eq!(blue_pixels(&window, &named(&ui, "hs-eq")), 0, "off: no bright blue left");
+    close_window(&window);
+}
+
 /// Widest child allocation vs. the visible width: nothing may stick out on the right.
 fn sticks_out(scroll: &gtk::ScrolledWindow) -> f64 {
     let adj = scroll.hadjustment();
@@ -1224,6 +1247,8 @@ fn my_eq_that_cannot_be_saved_is_said() {
 #[test]
 fn window_checks() {
     if gtk::init().is_err() || adw::init().is_err() || gdk::Display::default().is_none() {
+        // Set by tools/testovi.sh: there a skipped check must not look like a passed one.
+        assert!(std::env::var_os("LHUB_TEST_NEEDS_DISPLAY").is_none(), "no display for the window checks");
         eprintln!("Nema zaslona — provjere prozora preskočene.");
         return;
     }
@@ -1253,6 +1278,7 @@ fn window_checks() {
     apply_and_discard_only_with_changes();
     save_only_after_light_change();
     headset_off_is_grey_and_disabled();
+    headset_off_greys_the_equalizer();
     layout_follows_window_size();
     icons_are_named();
     // DPI values that cannot be restored.
