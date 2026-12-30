@@ -35,6 +35,8 @@ struct Fake {
     sources: RefCell<Vec<String>>,
     active: Cell<bool>,
     enabled: Cell<bool>,
+    /// Enabled only until the next restart of the computer (`enabled-runtime`).
+    runtime: Cell<bool>,
     /// The threshold the running filter has.
     live: Cell<u32>,
     /// pw-cli accepts but changes nothing.
@@ -62,6 +64,7 @@ impl Fake {
             sources: RefCell::new(vec![format!("{G733}.monitor"), LAPTOP.into(), G733.into()]),
             active: Cell::new(false),
             enabled: Cell::new(false),
+            runtime: Cell::new(false),
             live: Cell::new(0),
             deaf: Cell::new(false),
             no_node: Cell::new(false),
@@ -145,6 +148,8 @@ impl CommandRunner for Fake {
             ("systemctl", ["--user", "is-enabled", _]) => {
                 if self.enabled.get() || self.paths.wants_link.exists() {
                     ok("enabled\n")
+                } else if self.runtime.get() {
+                    ok("enabled-runtime\n")
                 } else {
                     CmdOutput { success: false, stdout: "disabled\n".into(), stderr: String::new() }
                 }
@@ -442,4 +447,83 @@ fn status_is_off_when_the_filter_is_not_running() {
     let s = mic::status(&f, &f.paths);
     assert!(!s.on);
     assert_eq!(s.threshold, 30);
+}
+
+/// A power cut can leave a file with our name and nothing in it: that is no file at all.
+#[test]
+fn an_empty_file_with_our_name_is_no_file() {
+    let d = Dir::new("empty");
+    let f = Fake::new(&d);
+    std::fs::create_dir_all(&f.paths.conf_dir).unwrap();
+    std::fs::write(f.file(), "").unwrap();
+    assert!(mic::disable(&f, &f.paths).is_ok());
+    assert!(!mic::status(&f, &f.paths).present);
+    mic::enable(&f, &f.paths, 50).unwrap();
+    assert!(mic::status(&f, &f.paths).on);
+}
+
+#[test]
+fn enabled_only_for_now_still_gets_the_autostart() {
+    let d = Dir::new("runtime");
+    let f = Fake::new(&d);
+    f.runtime.set(true);
+    mic::enable(&f, &f.paths, 50).unwrap();
+    assert!(f.paths.wants_link.exists(), "runs after the next login");
+    mic::disable(&f, &f.paths).unwrap();
+    assert!(!f.paths.wants_link.exists());
+}
+
+/// PipeWire reads only *.conf, so a backup copy is not a reason to keep the service.
+#[test]
+fn only_other_conf_files_keep_the_service() {
+    let d = Dir::new("bak");
+    let f = Fake::new(&d);
+    mic::enable(&f, &f.paths, 50).unwrap();
+    std::fs::write(f.paths.conf_dir.join(format!("{}.bak", mic::CONF_NAME)), "x").unwrap();
+    std::fs::write(f.paths.conf_dir.join("10-moj.conf.disabled"), "x").unwrap();
+    mic::disable(&f, &f.paths).unwrap();
+    assert_untouched(&f, "only leftovers beside ours");
+}
+
+#[test]
+fn a_dead_filter_is_still_switched_on_and_can_be_switched_off() {
+    let d = Dir::new("broken");
+    let f = Fake::new(&d);
+    mic::enable(&f, &f.paths, 30).unwrap();
+    let s = mic::status(&f, &f.paths);
+    assert_eq!((s.on, s.present, s.problem), (true, true, None));
+    f.active.set(false);
+    let s = mic::status(&f, &f.paths);
+    assert_eq!((s.on, s.present, s.problem), (false, true, Some(mic::BROKEN)));
+    // The package was removed meanwhile.
+    std::fs::remove_file(&f.paths.plugin).unwrap();
+    let s = mic::status(&f, &f.paths);
+    assert_eq!((s.on, s.present, s.available), (false, true, false));
+    mic::disable(&f, &f.paths).unwrap();
+    assert!(!mic::status(&f, &f.paths).present);
+    assert!(!f.file().exists() && !f.paths.wants_link.exists());
+}
+
+#[test]
+fn status_says_when_another_microphone_is_the_default() {
+    let d = Dir::new("otherdefault");
+    let f = Fake::new(&d);
+    mic::enable(&f, &f.paths, 50).unwrap();
+    *f.default.borrow_mut() = LAPTOP.into();
+    let s = mic::status(&f, &f.paths);
+    assert_eq!((s.on, s.problem), (true, Some(mic::OTHER_DEFAULT)));
+    assert_eq!(*f.default.borrow(), LAPTOP, "the choice stays");
+}
+
+#[test]
+fn status_says_when_the_headset_microphone_is_gone() {
+    let d = Dir::new("noprofile");
+    let f = Fake::new(&d);
+    mic::enable(&f, &f.paths, 50).unwrap();
+    // Another profile of the headset gives the source another name; the receiver out gives none.
+    for sources in [vec!["alsa_input.usb-Logitech_G733_Gaming_Headset-00.stereo-fallback".to_string()], vec![]] {
+        *f.sources.borrow_mut() = sources;
+        *f.default.borrow_mut() = LAPTOP.into();
+        assert_eq!(mic::status(&f, &f.paths).problem, Some(mic::NO_HEADSET));
+    }
 }

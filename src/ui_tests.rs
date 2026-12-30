@@ -3,6 +3,7 @@
 //! everything runs in one test. Without a display they are skipped.
 
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use adw::prelude::*;
@@ -16,7 +17,7 @@ use lhub::headset::{Battery, Headset, HeadsetStatus};
 use lhub::hidpp::Hidpp;
 use lhub::edit;
 use lhub::labels;
-use lhub::mic::MicStatus;
+use lhub::mic::{self, MicStatus};
 use lhub::mouse::{self, Dpi, LedMode, Mapping, MouseStatus};
 use lhub::onboard::{HidppMouse, Live, LiveMouse};
 
@@ -760,18 +761,25 @@ struct FakeMic {
     status: MicStatus,
     fail: Option<&'static str>,
     calls: Vec<MicOp>,
+    /// A change or read started while another one was still running.
+    overlapped: bool,
 }
 
 static FAKE_MIC: Mutex<FakeMic> = Mutex::new(FakeMic {
-    status: MicStatus { on: false, threshold: 50, available: true },
+    status: MicStatus { on: false, present: false, problem: None, threshold: 50, available: true },
     fail: None,
     calls: Vec::new(),
+    overlapped: false,
 });
 
 pub fn fake_mic(op: MicOp) -> (Result<(), String>, MicStatus) {
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    let overlapped = RUNNING.swap(true, Ordering::SeqCst);
     // Slow enough for a second click to come while this one runs.
     std::thread::sleep(std::time::Duration::from_millis(60));
     let mut f = FAKE_MIC.lock().unwrap();
+    RUNNING.store(false, Ordering::SeqCst);
+    f.overlapped |= overlapped;
     if op != MicOp::Read {
         f.calls.push(op);
         if let Some(why) = f.fail.take() {
@@ -780,9 +788,9 @@ pub fn fake_mic(op: MicOp) -> (Result<(), String>, MicStatus) {
     }
     match op {
         MicOp::Read => {}
-        MicOp::On(v) => (f.status.on, f.status.threshold) = (true, v),
+        MicOp::On(v) => (f.status.on, f.status.present, f.status.threshold) = (true, true, v),
         // Nothing is stored when off.
-        MicOp::Off => (f.status.on, f.status.threshold) = (false, 50),
+        MicOp::Off => (f.status.on, f.status.present, f.status.problem, f.status.threshold) = (false, false, None, 50),
         MicOp::Level(v) => f.status.threshold = v,
     }
     (Ok(()), f.status)
@@ -791,7 +799,12 @@ pub fn fake_mic(op: MicOp) -> (Result<(), String>, MicStatus) {
 fn mic_ui(available: bool, headset: Option<Result<g733::G733State, ReadError>>) -> (Rc<Ui>, gtk::Switch, gtk::Scale) {
     headset_card::forget_mic();
     *FAKE_MIC.lock().unwrap() =
-        FakeMic { status: MicStatus { on: false, threshold: 50, available }, fail: None, calls: Vec::new() };
+        FakeMic {
+        status: MicStatus { on: false, present: false, problem: None, threshold: 50, available },
+        fail: None,
+        calls: Vec::new(),
+        overlapped: false,
+    };
     let ui = new_ui("slusalice");
     *ui.g733.borrow_mut() = headset;
     headset_card::render(&ui);
@@ -885,6 +898,218 @@ fn clean_mic_without_the_package() {
     assert!(mic_calls().is_empty());
 }
 
+/// A mic tile in a window on screen, with the filter on: focus moves as it does for the person.
+fn shown_mic_ui() -> (adw::ApplicationWindow, Rc<Ui>, gtk::Switch, gtk::Scale) {
+    headset_card::forget_mic();
+    *FAKE_MIC.lock().unwrap() = FakeMic {
+        status: MicStatus { on: true, present: true, problem: None, threshold: 50, available: true },
+        fail: None,
+        calls: Vec::new(),
+        overlapped: false,
+    };
+    let (window, ui) = headset_window();
+    headset_card::mic_run(&ui, MicOp::Read);
+    settle(200);
+    let (sw, sc) = mic_controls(&ui);
+    (window, ui, sw, sc)
+}
+
+fn close(window: &adw::ApplicationWindow) {
+    assert!(!FAKE_MIC.lock().unwrap().overlapped, "one change at a time");
+    window.close();
+    settle(100);
+}
+
+/// An arrow key on the slider must not lose the focus to another slider.
+fn clean_mic_slider_keeps_focus_while_writing() {
+    let (window, ui, _sw, sc) = shown_mic_ui();
+    sc.grab_focus();
+    headset_card::mic_level(&ui, 51);
+    for v in [52, 53] {
+        assert!(sc.is_sensitive(), "not locked while the level is written");
+        assert_eq!(focused_key(&ui).as_deref(), Some("k-mic-level"));
+        sc.set_value(v as f64);
+        headset_card::mic_level(&ui, v);
+    }
+    settle(500);
+    // The newest value goes after the running one; the ones in between are not needed.
+    assert_eq!(mic_calls(), [MicOp::Level(51), MicOp::Level(53)]);
+    assert_eq!(sc.value(), 53.0);
+    assert_eq!(focused_key(&ui).as_deref(), Some("k-mic-level"));
+    close(&window);
+}
+
+/// F5 while the slider is held: it is let go later, and the value is not lost.
+fn clean_mic_slider_held_over_a_read() {
+    let (window, ui, _sw, sc) = shown_mic_ui();
+    headset_card::slider_event(&sc, gdk::EventType::ButtonPress);
+    sc.set_value(80.0);
+    headset_card::mic_run(&ui, MicOp::Read);
+    assert!(sc.is_sensitive(), "a read locks nothing");
+    settle(300);
+    assert_eq!(sc.value(), 80.0, "what was read is old");
+    headset_card::slider_event(&sc, gdk::EventType::ButtonRelease);
+    settle(400);
+    assert_eq!(mic_calls(), [MicOp::Level(80)]);
+    assert!(!headset_card::is_dragging() && headset_card::poll_allowed(&ui));
+
+    // Let go while the read still runs.
+    headset_card::mic_run(&ui, MicOp::Read);
+    headset_card::slider_event(&sc, gdk::EventType::ButtonPress);
+    sc.set_value(20.0);
+    headset_card::slider_event(&sc, gdk::EventType::ButtonRelease);
+    settle(400);
+    assert_eq!(mic_calls(), [MicOp::Level(20)]);
+    assert_eq!(sc.value(), 20.0, "the read does not move it back");
+    close(&window);
+}
+
+/// The slider that is locked or gone while held does not leave the headset checks stopped.
+fn clean_mic_locked_while_held_lets_go() {
+    let (window, ui, sw, sc) = shown_mic_ui();
+    headset_card::slider_event(&sc, gdk::EventType::ButtonPress);
+    sw.set_active(false);
+    assert!(!headset_card::is_dragging(), "no release comes to a locked slider");
+    settle(300);
+    assert!(headset_card::poll_allowed(&ui));
+    close(&window);
+}
+
+/// A switch used while the state is being read is done right after it.
+fn clean_mic_switch_during_a_read() {
+    let (window, ui, sw, _sc) = shown_mic_ui();
+    headset_card::mic_run(&ui, MicOp::Read);
+    assert!(sw.is_sensitive());
+    sw.set_active(false);
+    assert!(headset_card::waiting(), "closing the window waits");
+    settle(400);
+    assert_eq!(mic_calls(), [MicOp::Off]);
+    assert!(!sw.is_active());
+    close(&window);
+}
+
+/// While the filter is switched the controls are locked; the focus must not land on a slider.
+fn clean_mic_switching_keeps_focus_off_sliders() {
+    for from in ["k-mic-switch", "k-mic-level"] {
+        let (window, ui, sw, _sc) = shown_mic_ui();
+        named(&ui, from).grab_focus();
+        sw.set_active(false);
+        let focus = gtk::prelude::GtkWindowExt::focus(&ui.window);
+        assert!(!focus.is_some_and(|f| f.is::<gtk::Scale>()), "{from}: {:?}", focused_key(&ui));
+        settle(300);
+        assert_eq!(focused_key(&ui).as_deref(), Some("k-mic-switch"), "{from}: back to the switch");
+        close(&window);
+    }
+}
+
+/// The open page looks now and then, without locking or moving anything.
+fn clean_mic_is_checked_while_the_page_is_open() {
+    let (window, ui, sw, sc) = shown_mic_ui();
+    sc.grab_focus();
+    {
+        let s = &mut FAKE_MIC.lock().unwrap().status;
+        (s.on, s.problem) = (false, Some(mic::BROKEN));
+    }
+    assert!(headset_card::poll_with(&ui, read_on));
+    assert!(sw.is_sensitive() && sc.is_sensitive(), "a check locks nothing");
+    settle(300);
+    assert!(page_text(ui.hs_page.upcast_ref()).contains(mic::BROKEN));
+    assert_eq!(focused_key(&ui).as_deref(), Some("k-mic-level"));
+    assert!(mic_calls().is_empty(), "only a read");
+    close(&window);
+}
+
+/// A filter that is switched on but dead can always be switched off, also without the package.
+fn clean_mic_broken_can_be_switched_off() {
+    for (available, text) in [(true, mic::BROKEN), (false, mic::MISSING_PACKAGE)] {
+        let (window, ui, sw, sc) = shown_mic_ui();
+        FAKE_MIC.lock().unwrap().status =
+            MicStatus { on: false, present: true, problem: available.then_some(mic::BROKEN), threshold: 50, available };
+        headset_card::mic_run(&ui, MicOp::Read);
+        settle(300);
+        assert!(sw.is_active() && sw.is_sensitive(), "{text}");
+        assert_eq!(sc.is_sensitive(), available);
+        assert!(page_text(ui.hs_page.upcast_ref()).contains(text), "{text}");
+        sw.set_active(false);
+        settle(300);
+        assert_eq!(mic_calls(), [MicOp::Off]);
+        assert!(!sw.is_active() && !page_text(ui.hs_page.upcast_ref()).contains(mic::BROKEN));
+        close(&window);
+    }
+}
+
+fn clean_mic_says_what_is_wrong_with_the_sound() {
+    for text in [mic::NO_HEADSET, mic::OTHER_DEFAULT] {
+        let (window, ui, sw, _sc) = shown_mic_ui();
+        FAKE_MIC.lock().unwrap().status.problem = Some(text);
+        headset_card::mic_run(&ui, MicOp::Read);
+        settle(300);
+        assert!(page_text(ui.hs_page.upcast_ref()).contains(text), "{text}");
+        assert!(sw.is_active());
+        close(&window);
+    }
+}
+
+/// The focus moved away by Tab before the arrow key was let go: the value still goes out.
+fn arrow_then_tab_still_sends() {
+    let (window, ui, _sw, sc) = shown_mic_ui();
+    headset_card::take_sent();
+    let sidetone = named(&ui, "k-sidetone").downcast::<gtk::Scale>().unwrap();
+    for (slider, v) in [(&sc, 70.0), (&sidetone, 77.0)] {
+        slider.grab_focus();
+        headset_card::slider_event(slider, gdk::EventType::KeyPress);
+        slider.set_value(v);
+        named(&ui, "k-mic-switch").grab_focus();
+        assert!(!headset_card::is_dragging());
+        settle(300);
+    }
+    assert_eq!(mic_calls(), [MicOp::Level(70)]);
+    assert_eq!(headset_card::take_sent(), ["[Sidetone(77)]"]);
+    close(&window);
+}
+
+/// The other sliders of the page keep the focus while their value is being written.
+fn other_headset_sliders_keep_focus_while_writing() {
+    let (window, ui) = headset_window();
+    for key in ["k-sidetone", "k-eq-0", "k-hs-bright-0"] {
+        let slider = named(&ui, key);
+        if !slider.is_visible() {
+            continue;
+        }
+        slider.grab_focus();
+        headset_card::hold_sending(&ui, vec![g733::Change::Sidetone(30)]);
+        headset_card::render(&ui);
+        assert!(slider.is_sensitive(), "{key}");
+        assert_eq!(focused_key(&ui).as_deref(), Some(key));
+        headset_card::finish(&ui, true);
+        assert_eq!(focused_key(&ui).as_deref(), Some(key));
+    }
+    window.close();
+    settle(100);
+}
+
+/// "Moj" that could not be saved is said, and stays said after the write itself succeeds.
+fn my_eq_that_cannot_be_saved_is_said() {
+    let (window, ui) = headset_window();
+    headset_card::take_sent();
+    let dir = std::env::temp_dir().join(format!("lhub-moj-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let blocked = dir.join("file");
+    std::fs::write(&blocked, "").unwrap();
+    headset_card::set_band(&ui, Some(&blocked), 0, 3.0);
+    let said = || page_text(ui.hs_page.upcast_ref()).contains("Krivulja „Moj” nije spremljena");
+    assert!(said());
+    headset_card::show_test_success(&ui);
+    assert!(said(), "the successful write does not take it away");
+    headset_card::set_band(&ui, Some(&dir), 0, 2.0);
+    assert!(!said(), "saved now");
+    assert!(dir.read_dir().unwrap().count() > 1);
+    let _ = std::fs::remove_dir_all(&dir);
+    window.close();
+    settle(100);
+}
+
 #[test]
 fn window_checks() {
     if gtk::init().is_err() || adw::init().is_err() || gdk::Display::default().is_none() {
@@ -948,6 +1173,17 @@ fn window_checks() {
     clean_mic_failure_shows_the_truth();
     clean_mic_works_with_the_headset_off();
     clean_mic_without_the_package();
+    clean_mic_slider_keeps_focus_while_writing();
+    clean_mic_slider_held_over_a_read();
+    clean_mic_locked_while_held_lets_go();
+    clean_mic_switch_during_a_read();
+    clean_mic_switching_keeps_focus_off_sliders();
+    clean_mic_is_checked_while_the_page_is_open();
+    clean_mic_broken_can_be_switched_off();
+    clean_mic_says_what_is_wrong_with_the_sound();
+    arrow_then_tab_still_sends();
+    other_headset_sliders_keep_focus_while_writing();
+    my_eq_that_cannot_be_saved_is_said();
 }
 
 fn all_widgets(w: &gtk::Widget, out: &mut Vec<gtk::Widget>) {

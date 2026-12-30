@@ -8,7 +8,7 @@
 //! The service is started at login with `add-wants`, not `enable`: its unit has
 //! `Also=pipewire.socket`, so `disable` would take the sound server's own autostart with it.
 
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,9 @@ const KEY_PREVIOUS: &str = "# lhub-previous-source = ";
 const KEY_AUTOSTART: &str = "# lhub-autostart-added = ";
 const KEY_THRESHOLD: &str = "# lhub-threshold = ";
 const CONTROL: &str = "VAD Threshold (%)";
+pub const BROKEN: &str = "Uključen, ali ne radi. Isključi ga pa uključi.";
+pub const NO_HEADSET: &str = "Mikrofon slušalica nije dostupan";
+pub const OTHER_DEFAULT: &str = "Uključen, ali je u sustavu odabran drugi mikrofon";
 
 #[derive(Debug, Clone)]
 pub struct MicPaths {
@@ -65,7 +68,12 @@ impl MicPaths {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MicStatus {
+    /// The filter is running.
     pub on: bool,
+    /// Our file exists: switched on, whether or not the filter runs.
+    pub present: bool,
+    /// What to tell the person about a filter that is switched on.
+    pub problem: Option<&'static str>,
     /// 0 to 100, as on the slider.
     pub threshold: u8,
     /// The plugin package is installed.
@@ -93,6 +101,10 @@ fn read_ours(paths: &MicPaths) -> Result<Ours, String> {
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => return Ok(Ours::Missing),
         Err(e) => return Err(format!("Ne mogu pročitati {}: {e}", paths.file().display())),
     };
+    // What a power cut can leave behind.
+    if text.trim_matches(|c: char| c == '\0' || c.is_whitespace()).is_empty() {
+        return Ok(Ours::Missing);
+    }
     if !text.starts_with(MARKER) {
         return Ok(Ours::Foreign);
     }
@@ -161,7 +173,14 @@ fn write_ours(paths: &MicPaths, text: &str) -> Result<(), String> {
     std::fs::create_dir_all(&paths.conf_dir).map_err(fail)?;
     // PipeWire reads only *.conf, so a half written file is never loaded.
     let tmp = paths.conf_dir.join(format!("{CONF_NAME}.tmp"));
-    std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, paths.file())).map_err(fail)
+    let write = || -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        // On the disk before it takes the name, or a power cut could leave the file empty.
+        file.sync_all()?;
+        std::fs::rename(&tmp, paths.file())
+    };
+    write().map_err(fail)
 }
 
 fn remove_file(path: &Path) -> Result<(), String> {
@@ -171,10 +190,11 @@ fn remove_file(path: &Path) -> Result<(), String> {
     }
 }
 
-/// Is there anything in the folder that is not ours?
+/// Is there a configuration in the folder that is not ours? PipeWire reads only *.conf.
 fn has_foreign_files(paths: &MicPaths) -> bool {
+    let foreign = |e: std::fs::DirEntry| e.file_name() != CONF_NAME && e.path().extension().is_some_and(|x| x == "conf");
     match std::fs::read_dir(&paths.conf_dir) {
-        Ok(entries) => entries.into_iter().any(|e| e.map_or(true, |e| e.file_name() != CONF_NAME)),
+        Ok(entries) => entries.into_iter().any(|e| e.map_or(true, foreign)),
         // Cannot tell: better to leave the service running.
         Err(e) => e.kind() != ErrorKind::NotFound,
     }
@@ -207,7 +227,8 @@ fn systemctl(runner: &dyn CommandRunner, args: &[&str]) -> Result<(), String> {
 
 /// `systemctl is-active` and `is-enabled` answer on stdout and fail for "no".
 fn unit_is(runner: &dyn CommandRunner, question: &str, answer: &str) -> Result<bool, String> {
-    Ok(output(runner, "systemctl", &["--user", question, SERVICE])?.stdout.trim().starts_with(answer))
+    // The whole word: "enabled-runtime" is gone after a restart of the computer.
+    Ok(output(runner, "systemctl", &["--user", question, SERVICE])?.stdout.trim() == answer)
 }
 
 fn sources(runner: &dyn CommandRunner) -> Result<Vec<String>, String> {
@@ -255,12 +276,30 @@ fn remove_autostart(runner: &dyn CommandRunner, paths: &MicPaths) -> Result<(), 
 
 /// The state as it really is; never changes anything.
 pub fn status(runner: &dyn CommandRunner, paths: &MicPaths) -> MicStatus {
-    let mut s = MicStatus { on: false, threshold: DEFAULT_THRESHOLD, available: paths.plugin.exists() };
-    if let Ok(Ours::Mine(meta, _)) = read_ours(paths) {
+    let mut s = MicStatus {
+        on: false,
+        present: false,
+        problem: None,
+        threshold: DEFAULT_THRESHOLD,
+        available: paths.plugin.exists(),
+    };
+    if let Ok(Ours::Mine(meta, text)) = read_ours(paths) {
+        s.present = true;
         s.threshold = meta.threshold;
         s.on = s.available && unit_is(runner, "is-active", "active") == Ok(true) && node_present(runner) == Ok(true);
+        s.problem = if s.on { problem_while_on(runner, &text) } else { s.available.then_some(BROKEN) };
     }
     s
+}
+
+/// The filter runs, but nothing or not the cleaned sound may come out of it.
+fn problem_while_on(runner: &dyn CommandRunner, text: &str) -> Option<&'static str> {
+    // Another profile of the headset, or the receiver out: the filter listens to nothing.
+    let source = source_in(text)?;
+    if !sources(runner).ok()?.iter().any(|s| s == source) {
+        return Some(NO_HEADSET);
+    }
+    (default_source(runner).ok()? != NODE_NAME).then_some(OTHER_DEFAULT)
 }
 
 /// What there was before `enable` changed anything.
