@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "damir.lhub",
+  "name": "LHub",
+  "version": "1.0.0",
+  "author": "damir",
+  "description": "Battery of the G733 headset in the bar",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "LHub",
+    "description": "Battery of the G733 headset in the bar",
+    "category": "Audio",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
