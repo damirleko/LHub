@@ -185,6 +185,11 @@ fn eq_chart(bands: &[i8], new: bool) -> gtk::DrawingArea {
     a
 }
 
+/// Text too long for half a tile (a shortcut, a macro).
+fn long(v: &Val) -> bool {
+    matches!(v, Val::Text(t) if t.chars().count() > 8)
+}
+
 fn value(v: &Val, tip: &str, new: bool) -> gtk::Widget {
     let side = if new { "cnew" } else { "cold" };
     let w: gtk::Widget = match v {
@@ -199,8 +204,15 @@ fn value(v: &Val, tip: &str, new: bool) -> gtk::Widget {
             l.add_css_class("ctext");
             l.add_css_class(side);
             // "0,0 s" or "100%" stay on one line; only longer text (a shortcut) may wrap.
-            l.set_wrap(t.chars().count() > 8);
-            l.set_max_width_chars(12);
+            l.set_wrap(long(v));
+            // A long one breaks between its keys, and inside one only when nothing else fits:
+            // it never widens the window.
+            l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            l.set_natural_wrap_mode(gtk::NaturalWrapMode::Word);
+            let attrs = gtk::pango::AttrList::new();
+            attrs.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
+            l.set_attributes(Some(&attrs));
+            l.set_max_width_chars(24);
             l.set_justify(gtk::Justification::Center);
             l.upcast()
         }
@@ -256,8 +268,15 @@ fn tile(r: &Row, compact: bool) -> gtk::Box {
     let values = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     values.set_halign(gtk::Align::Center);
     values.set_size_request(-1, if compact { 36 } else { 40 });
+    let arrow = arrow();
+    // Long texts go one above the other, so each has the tile's whole width.
+    if long(&r.old) || long(&r.new) {
+        values.set_orientation(gtk::Orientation::Vertical);
+        values.set_spacing(0);
+        arrow.set_text("↓");
+    }
     values.append(&value(&r.old, &r.old_tip, false));
-    values.append(&arrow());
+    values.append(&arrow);
     values.append(&value(&r.new, &r.new_tip, true));
     t.append(&values);
     if let Some(w) = &r.warn {
@@ -278,7 +297,8 @@ fn tile(r: &Row, compact: bool) -> gtk::Box {
     t
 }
 
-/// The tiles of one profile: its grid and each tile with "takes a whole row".
+/// The tiles of one profile: its grid and each tile with "takes a whole row" (one with a warning
+/// or with a long text).
 struct Tiles {
     grid: gtk::Grid,
     items: Vec<(gtk::Box, bool)>,
@@ -292,11 +312,18 @@ impl Tiles {
         grid.set_row_spacing(10);
         grid.set_column_spacing(10);
         grid.set_column_homogeneous(true);
-        let mut items: Vec<(gtk::Box, bool)> = rows.iter().map(|r| (tile(r, compact), r.warn.is_some())).collect();
+        let whole_row = |r: &Row| r.warn.is_some() || long(&r.old) || long(&r.new);
+        let mut items: Vec<(gtk::Box, bool)> = rows.iter().map(|r| (tile(r, compact), whole_row(r))).collect();
         out.extend(items.iter().zip(rows).map(|((t, _), r)| (t.clone(), r.sentence.clone())));
-        // A tile with a warning takes a whole row, first.
+        // The whole rows come first, so no row is left half empty above them.
         items.sort_by_key(|(_, wide)| !wide);
         Tiles { grid, items, cols: Cell::new(0) }
+    }
+
+    /// The narrowest a tile can be (those with a whole row to themselves do not count).
+    fn min_width(&self) -> i32 {
+        let narrow = self.items.iter().filter(|(_, wide)| !wide);
+        narrow.map(|(t, _)| t.measure(gtk::Orientation::Horizontal, -1).0).max().unwrap_or(0)
     }
 
     /// Puts the tiles `cols` in a row (again, when the window's width asks for another number).
@@ -607,11 +634,18 @@ pub fn show(parent: &impl IsA<gtk::Widget>, sheet: &Sheet, on_ok: impl Fn() + 's
     if let Some(first) = circles.visible_child_name().filter(|_| !marks.is_empty()) {
         // Once a group's circle has scrolled away, its tiles are never shown under another's.
         let l = list.downgrade();
-        scroll.vadjustment().connect_value_changed(move |adj| {
+        let show = Rc::new(move |adj: &gtk::Adjustment| {
             let Some(list) = l.upgrade() else { return };
             let passed = |c: &gtk::DrawingArea| c.compute_bounds(&list).is_some_and(|b| f64::from(b.y()) <= adj.value());
             let name = marks.iter().rev().find(|(_, c)| passed(c)).map(|(n, _)| n.as_str()).unwrap_or(first.as_str());
             circles.set_visible_child_name(name);
+        });
+        let s = show.clone();
+        scroll.vadjustment().connect_value_changed(move |adj| s(adj));
+        // A resize moves the tiles under the same scroll position; looked at after the layout.
+        scroll.vadjustment().connect_changed(move |adj| {
+            let (show, adj) = (show.clone(), adj.clone());
+            glib::idle_add_local_once(move || show(&adj));
         });
     }
     outer.append(&with_fade(&scroll));
@@ -627,7 +661,10 @@ pub fn show(parent: &impl IsA<gtk::Widget>, sheet: &Sheet, on_ok: impl Fn() + 's
     let p = parent.as_ref().downgrade();
     let arrange: Rc<dyn Fn()> = Rc::new(move || {
         let Some(p) = p.upgrade() else { return };
-        let cols = if many && content_width(&p) >= THREE_FROM { 3 } else { 2 };
+        // Three only when the widest tile fits three times, with the two gaps and the body's margins.
+        let widest = grids.iter().map(Tiles::min_width).max().unwrap_or(0);
+        let room = content_width(&p) - 48;
+        let cols = if many && content_width(&p) >= THREE_FROM && 3 * widest + 20 <= room { 3 } else { 2 };
         grids.iter().for_each(|g| g.arrange(cols));
     });
     // Measured once shown (with the window's style), so the list gets its real height.

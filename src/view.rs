@@ -355,6 +355,8 @@ pub fn badge(size: i32) -> gtk::DrawingArea {
 pub fn set_badge(a: &gtk::DrawingArea, looks: &[Look], number: Option<u32>) {
     let looks = looks.to_vec();
     let text = number.map(|n| (n + 1).to_string()).unwrap_or_else(|| "?".into());
+    // Tests read the number from the name.
+    a.set_widget_name(&format!("badge-{text}"));
     a.set_draw_func(move |_, cr, w, h| {
         let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
         let r = cx.min(cy);

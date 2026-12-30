@@ -309,7 +309,7 @@ pub enum ReadError {
 impl ReadError {
     pub fn text(&self) -> String {
         match self {
-            ReadError::NotConnected => "Priključi prijemnik".into(),
+            ReadError::NotConnected => "Priključi prijemnik.".into(),
             ReadError::Offline(d) => format!("Slušalice su ugašene ili izvan dometa ({d})."),
             ReadError::Busy => crate::headset::BUSY.into(),
             ReadError::Other(e) => format!("Slušalice ne odgovaraju ispravno: {e}"),

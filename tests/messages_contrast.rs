@@ -54,3 +54,12 @@ fn switched_off_label_has_enough_contrast() {
         assert!(r >= 4.5, "contrast {r:.2} on {desktop:?}");
     }
 }
+
+/// Another sentence is put after these ("… Ništa nije vraćeno."), so each ends its own.
+#[test]
+fn headset_read_errors_are_whole_sentences() {
+    use lhub::g733::ReadError;
+    for e in [ReadError::NotConnected, ReadError::Offline("x".into()), ReadError::Busy] {
+        assert!(e.text().ends_with('.'), "{}", e.text());
+    }
+}

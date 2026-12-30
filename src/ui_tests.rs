@@ -472,6 +472,8 @@ fn shows_profile_4_when_ratbagd_says_2() {
     let switch = mouse_named(&ui, "k-switch-profile");
     assert!(switch.get_visible() && has_icon(&switch, "mouse"));
     assert_eq!(tip(&switch), "Prebaci miš na profil 2", "the picture button has its full name");
+    assert_eq!(badge(&mouse_named(&ui, "k-uses")), "4", "the circle shows the profile in use");
+    assert_eq!(badge(&switch), "2", "the button's circle shows where it switches to");
     let c = mouse_card::circles(&ui);
     assert!(c[3].live && !c[3].editing, "profile 4 has the blue dot");
     assert!(c[1].editing && !c[1].live, "profile 2 has the white ring");
@@ -1267,6 +1269,10 @@ fn window_checks() {
     long_list_scrolls_buttons_stay(1265, 600);
     long_list_scrolls_buttons_stay(400, 700);
     long_list_scrolls_buttons_stay(1265, 500);
+    long_shortcuts_stay_inside(1265, 1000);
+    long_shortcuts_stay_inside(400, 860);
+    wide_values_take_two_columns();
+    top_circle_follows_a_resize();
     // Holes, headset checks, nothing moving.
     holes_stay_closed();
     headset_check_sees_off_and_on();
@@ -1311,6 +1317,13 @@ fn all_widgets(w: &gtk::Widget, out: &mut Vec<gtk::Widget>) {
 
 fn dialog_named(d: &adw::Dialog, key: &str) -> Option<gtk::Widget> {
     view::find_named(d.upcast_ref(), key)
+}
+
+/// The number drawn in the small profile circle inside `w`.
+fn badge(w: &gtk::Widget) -> String {
+    let mut v = Vec::new();
+    all_widgets(w, &mut v);
+    v.iter().find_map(|x| x.widget_name().strip_prefix("badge-").map(str::to_string)).unwrap_or_default()
 }
 
 fn has_icon(w: &gtk::Widget, name: &str) -> bool {
@@ -1418,6 +1431,7 @@ fn confirm_shows_warnings() {
     let warn = dialog_named(&d, "k-confirm-uses").expect("profile warning");
     assert_eq!(page_text(&warn).trim(), "Miš koristi");
     assert!(warn.has_css_class("other"), "orange");
+    assert_eq!(badge(&warn), "4", "the circle shows the profile in use");
     assert_eq!(tip(&warn), "Miš koristi profil 4, a ovo se zapisuje u profil 1.");
     let mut all = Vec::new();
     all_widgets(d.upcast_ref(), &mut all);
@@ -1571,6 +1585,137 @@ fn confirm_tiles_in_a_row(w: i32, changes: usize, cols: usize) {
     close_window(&window);
 }
 
+/// The window's content fits `w` and nothing of its tiles or buttons sticks out.
+fn assert_fits(d: &adw::Dialog, window: &adw::ApplicationWindow, tiles: &[(gtk::Box, String)]) {
+    let (w, h) = (window.width(), window.height());
+    let need = d.child().unwrap().measure(gtk::Orientation::Horizontal, -1).0;
+    assert!(need <= w.min(confirm_view::MAX_W), "{w}x{h}: the window's content needs {need} px");
+    for key in ["k-confirm-ok", "k-confirm-cancel"] {
+        assert!(inside(&dialog_named(d, key).unwrap(), window), "{w}x{h}: {key} inside");
+    }
+    for (t, sentence) in tiles {
+        let b = t.compute_bounds(window).unwrap();
+        assert!(b.x() >= 0.0 && b.x() + b.width() <= w as f32, "{w}x{h}: tile inside: {sentence}");
+    }
+}
+
+/// Long shortcuts break into lines instead of widening the window; nothing of them is cut.
+fn long_shortcuts_stay_inside(w: i32, h: i32) {
+    use lhub::keys::combo_macro;
+    let (ctrl, shift, alt) = (29, 42, 56);
+    for changes in [2, 5] {
+        let window = sized_window(w, h);
+        let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
+        window.present();
+        settle_layout(&window);
+        let pairs = [
+            (combo_macro(&[ctrl, shift], 20), combo_macro(&[ctrl, shift], 63)),
+            (combo_macro(&[ctrl, shift, alt], 111), combo_macro(&[ctrl, alt], 110)),
+        ];
+        for i in 0..changes {
+            let (old, new) = pairs[i % 2].clone();
+            ui.base.borrow_mut().as_mut().unwrap().profiles[3].buttons[3 + i].mapping = old;
+            ui.edited.borrow_mut().as_mut().unwrap().profiles[3].buttons[3 + i].mapping = new;
+        }
+        mouse_card::on_apply(&ui);
+        settle_layout(&window);
+        let (d, rows) = confirm_view::last().unwrap();
+        assert_eq!(rows.len(), changes);
+        assert_fits(&d, &window, &rows);
+        let mut all = Vec::new();
+        all_widgets(d.upcast_ref(), &mut all);
+        let shortcuts: Vec<gtk::Label> = all.iter().filter_map(|x| x.downcast_ref::<gtk::Label>()).filter(|l| l.has_css_class("ctext")).cloned().collect();
+        assert_eq!(shortcuts.len(), 2 * changes);
+        for l in shortcuts {
+            assert!(l.text().starts_with("Ctrl+") && !l.layout().is_ellipsized(), "whole: {}", l.text());
+            // Lines break only between keys, never inside a key's name.
+            let text = l.text();
+            for line in l.layout().lines_readonly() {
+                let at = line.start_index() as usize;
+                assert!(at == 0 || text[at..].starts_with('+') || text[..at].ends_with('+'), "{w} px: {text} broken before '{}'", &text[at..]);
+            }
+            let (text_w, text_h) = l.layout().pixel_size();
+            assert!(text_w <= l.width() && text_h <= l.height(), "{w} px: {} is cut ({text_w}x{text_h} in {}x{})", l.text(), l.width(), l.height());
+        }
+        close_last();
+        close_window(&window);
+    }
+}
+
+/// Five-digit values do not fit three tiles in a row: two then.
+fn wide_values_take_two_columns() {
+    let window = sized_window(1265, 1000);
+    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
+    window.present();
+    settle_layout(&window);
+    ui.base.borrow_mut().as_mut().unwrap().profiles[3].resolutions[0].dpi = Dpi::Single(12000);
+    if let Some(m) = ui.edited.borrow_mut().as_mut() {
+        m.profiles[3].resolutions[0].dpi = Dpi::Single(11500);
+        for (key, b) in (30..).zip(&mut m.profiles[3].buttons[3..7]) {
+            b.mapping = Mapping::Key(key);
+        }
+    }
+    mouse_card::on_apply(&ui);
+    settle_layout(&window);
+    let (d, rows) = confirm_view::last().unwrap();
+    assert_eq!(rows.len(), 5);
+    assert_fits(&d, &window, &rows);
+    let mut xs: Vec<i32> = rows.iter().map(|r| r.0.compute_bounds(&window).unwrap().x().round() as i32).collect();
+    xs.sort_unstable();
+    xs.dedup();
+    assert_eq!(xs.len(), 2, "{xs:?}");
+    close_last();
+    close_window(&window);
+}
+
+/// The circle on top is the right one also after the window changes size under a scrolled list
+/// (the tiles move, the scroll position does not).
+fn top_circle_follows_a_resize() {
+    let window = sized_window(1265, 420);
+    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
+    window.present();
+    settle_layout(&window);
+    if let Some(m) = ui.edited.borrow_mut().as_mut() {
+        for pi in [1usize, 4] {
+            for (key, b) in (30..).zip(&mut m.profiles[pi].buttons[3..9]) {
+                b.mapping = Mapping::Key(key);
+            }
+        }
+    }
+    mouse_card::on_apply(&ui);
+    settle_layout(&window);
+    let (d, _) = confirm_view::last().unwrap();
+    let scroll = dialog_named(&d, "k-confirm-list").unwrap().downcast::<gtk::ScrolledWindow>().unwrap();
+    let adj = scroll.vadjustment();
+    let top = dialog_named(&d, "k-confirm-profile").unwrap().downcast::<gtk::Stack>().unwrap();
+    let shown = || top.visible_child().and_then(|c| c.tooltip_text()).unwrap_or_default();
+    let mut all = Vec::new();
+    all_widgets(d.upcast_ref(), &mut all);
+    let second = all.iter().find(|x| x.has_css_class("cgroup")).unwrap().clone();
+    let mark_y = || f64::from(second.compute_bounds(&second.parent().unwrap()).unwrap().y());
+    let resize = |w: i32| {
+        window.set_default_size(w, 420);
+        wait_for("the asked size", || window.width() == w);
+        settle_layout(&window);
+    };
+    let wide_y = mark_y();
+    resize(430);
+    let narrow_y = mark_y();
+    assert!(narrow_y > wide_y + 20.0, "two columns push the second profile down: {wide_y} {narrow_y}");
+    resize(1265);
+    // Past the second profile's circle when wide, before it when narrow.
+    let at = ((wide_y + narrow_y) / 2.0).round();
+    adj.set_value(at);
+    settle_layout(&window);
+    assert_eq!((adj.value(), shown().as_str()), (at, "Profil 5"));
+    resize(430);
+    assert_eq!((adj.value(), shown().as_str()), (at, "Profil 2"), "narrowed");
+    resize(1265);
+    assert_eq!((adj.value(), shown().as_str()), (at, "Profil 5"), "widened");
+    close_last();
+    close_window(&window);
+}
+
 /// The mouse cannot say which profile it uses: the page and the confirmation write that.
 fn unknown_profile_is_said() {
     let window = sized_window(1265, 1000);
@@ -1579,6 +1724,7 @@ fn unknown_profile_is_said() {
     settle_layout(&window);
     let page = mouse_named(&ui, "k-uses");
     assert!(page_text(&page).contains("Profil miša nije poznat") && page.has_css_class("other"), "{}", page_text(&page));
+    assert_eq!(badge(&page), "?");
     assert!(!mouse_named(&ui, "k-switch-profile").get_visible());
     ui.edited.borrow_mut().as_mut().unwrap().profiles[1].report_rate = Some(500);
     mouse_card::on_apply(&ui);
@@ -1586,6 +1732,7 @@ fn unknown_profile_is_said() {
     let (d, _) = confirm_view::last().unwrap();
     let mark = dialog_named(&d, "k-confirm-uses").unwrap();
     assert!(page_text(&mark).contains("Profil miša nije poznat") && mark.has_css_class("other"));
+    assert_eq!(badge(&mark), "?");
     assert!(tip(&mark).contains("zapisuje u profil 2") && tip(&mark).contains(labels::LIVE_UNKNOWN), "{}", tip(&mark));
     close_last();
     close_window(&window);
