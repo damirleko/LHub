@@ -26,14 +26,17 @@ pub const MAX_W: i32 = 480;
 /// Narrowest window content with room for three tiles in a row.
 const THREE_FROM: i32 = 440;
 
+/// Tiles with their accessible sentences.
+type TileRows = Vec<(gtk::Box, String)>;
+
+#[cfg(test)]
 thread_local! {
-    /// The last window and the sentence of each of its tiles (tests read them).
-    static LAST: RefCell<Option<(adw::Dialog, Vec<(gtk::Box, String)>)>> = const { RefCell::new(None) };
+    static LAST: RefCell<Option<(adw::Dialog, TileRows)>> = const { RefCell::new(None) };
 }
 
-/// The last window and its tiles with their accessible sentences.
+/// The last window and its tiles.
 #[cfg(test)]
-pub fn last() -> Option<(adw::Dialog, Vec<(gtk::Box, String)>)> {
+pub fn last() -> Option<(adw::Dialog, TileRows)> {
     LAST.with(|l| l.borrow().clone())
 }
 
@@ -48,7 +51,7 @@ fn text_in(cr: &cairo::Context, text: &str, cx: f64, cy: f64, size: f64, c: (f64
 }
 
 /// The profile circle: white ring, the profile's lighting, a white centre with its number.
-pub fn profile_circle(looks: &[Look], number: u32, size: i32) -> gtk::DrawingArea {
+fn profile_circle(looks: &[Look], number: u32, size: i32) -> gtk::DrawingArea {
     let a = gtk::DrawingArea::new();
     a.set_content_width(size);
     a.set_content_height(size);
@@ -314,7 +317,7 @@ struct Tiles {
 }
 
 impl Tiles {
-    fn new(rows: &[Row], compact: bool, out: &mut Vec<(gtk::Box, String)>) -> Tiles {
+    fn new(rows: &[Row], compact: bool, out: &mut TileRows) -> Tiles {
         let grid = gtk::Grid::new();
         grid.add_css_class("cgrid");
         grid.set_row_spacing(10);
@@ -583,7 +586,7 @@ fn update_fade(scroll: &gtk::ScrolledWindow) {
     });
 }
 
-fn present(d: &adw::Dialog, parent: &impl IsA<gtk::Widget>, cancel: &gtk::Button, rows: Vec<(gtk::Box, String)>) {
+fn present(d: &adw::Dialog, parent: &impl IsA<gtk::Widget>, cancel: &gtk::Button) {
     // At most 480 px, less in a narrow window (it must fit at 400 px).
     d.set_content_width(content_width(parent));
     // libadwaita opens a separate window when the app window is not resizable (only the
@@ -599,7 +602,6 @@ fn present(d: &adw::Dialog, parent: &impl IsA<gtk::Widget>, cancel: &gtk::Button
     // Odustani has the focus at first: Enter or Space never writes by accident.
     d.set_focus(Some(cancel));
     cancel.grab_focus();
-    LAST.with(|l| *l.borrow_mut() = Some((d.clone(), rows)));
 }
 
 /// The confirmation for `sheet`. `on_ok` runs after "Zapiši" / "Vrati" (never on Odustani/Esc).
@@ -665,7 +667,9 @@ pub fn show(parent: &impl IsA<gtk::Widget>, sheet: &Sheet, on_ok: impl Fn() + 's
     let ok = if sheet.restoring { ("hist", "Vrati") } else { ("check", "Zapiši") };
     let (row, cancel) = buttons(&d, Some(ok), Rc::new(on_ok));
     outer.append(&row);
-    present(&d, parent, &cancel, rows);
+    present(&d, parent, &cancel);
+    #[cfg(test)]
+    LAST.with(|l| *l.borrow_mut() = Some((d.clone(), rows)));
     let p = parent.as_ref().downgrade();
     let arrange: Rc<dyn Fn()> = Rc::new(move || {
         let Some(p) = p.upgrade() else { return };
@@ -701,7 +705,9 @@ pub fn message(parent: &impl IsA<gtk::Widget>, device: Device, lines: &[(String,
         None => buttons(&d, None, Rc::new(|| {})),
     };
     outer.append(&row);
-    present(&d, parent, &cancel, Vec::new());
+    present(&d, parent, &cancel);
+    #[cfg(test)]
+    LAST.with(|l| *l.borrow_mut() = Some((d.clone(), Vec::new())));
     fit_scroll(&scroll, &n, parent, Rc::new(|| {}));
     d
 }

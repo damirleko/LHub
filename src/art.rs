@@ -70,7 +70,7 @@ pub fn profile_looks(p: &Profile) -> Vec<Look> {
 
 /// Sets the colour of the group `<g id="…">` (attribute `attr`, "fill" or "stroke"). Off removes
 /// the group's glow (the inner group with a filter); a rainbow uses a gradient.
-pub fn recolor(svg: &str, id: &str, attr: &str, look: Look) -> String {
+fn recolor(svg: &str, id: &str, attr: &str, look: Look) -> String {
     let open = format!("<g id=\"{id}\"");
     let Some(start) = svg.find(&open) else { return svg.to_string() };
     let tag_end = start + svg[start..].find('>').unwrap_or(0);

@@ -31,10 +31,10 @@ use lhub::labels;
 use lhub::mic::{self, MicPaths, MicStatus};
 
 use crate::svg::{self, set_tip};
-use crate::view;
+use crate::view::{self, clear, text_label};
 use lhub::confirm;
 use crate::confirm_view;
-use crate::{clear, text_label, Ui};
+use crate::Ui;
 
 const AUTO_OFF_CHOICES: [u8; 5] = [5, 15, 30, 60, 0];
 const EFFECT_ORDER: [u16; 4] = [EFFECT_OFF, EFFECT_STATIC, EFFECT_BREATHE, EFFECT_CYCLE];
@@ -368,7 +368,7 @@ pub fn poll_with(ui: &Rc<Ui>, reader: Reader) -> bool {
     true
 }
 
-/// Reads battery (headsetcontrol) and the G733 state (HID++, read functions only).
+/// Reads the microphone and the headset (`read_now`) in the background, then shows them.
 pub fn reload(ui: &Rc<Ui>) {
     mic_run(ui, MicOp::Read);
     if ui.headset_busy.replace(true) {
@@ -647,7 +647,6 @@ pub fn lights_written(ui: &Rc<Ui>, changes: &[Change], outs: &[Outcome]) {
 }
 
 fn render_cards(ui: &Rc<Ui>) {
-    update_busy(ui);
     let body = &ui.hs_body;
     clear(body);
     // A slider held until now is gone and will not tell when it is let go.
@@ -683,7 +682,6 @@ fn render_cards(ui: &Rc<Ui>) {
     battery.set_halign(gtk::Align::End);
     battery.append(&svg::icon("bat", 24));
     let bat_l = gtk::Label::new(None);
-    bat_l.add_css_class("batnum");
     battery.append(&bat_l);
     let show_battery = {
         let (b, l) = (battery.clone(), bat_l.clone());
@@ -1167,7 +1165,6 @@ fn light_tile(ui: &Rc<Ui>, s: &G733State, z: &g733::Zone, up: &mut Vec<Updater>)
                 b
             }
         };
-        b.add_css_class("eff");
         view::key(&b, &format!("hs-effect-{zi}-{e}"));
         let u = ui.clone();
         b.connect_clicked(move |_| {
@@ -1847,14 +1844,14 @@ fn find_css(w: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
 }
 
 /// Where 0 dB and the knob are, in `target` coordinates.
-pub struct ZeroGeometry {
+struct ZeroGeometry {
     pub y0: f64,
     pub yv: f64,
     pub x: f64,
     pub knob: f64,
 }
 
-pub fn zero_geometry(sc: &gtk::Scale, target: &gtk::Widget, min: f64, max: f64) -> Option<ZeroGeometry> {
+fn zero_geometry(sc: &gtk::Scale, target: &gtk::Widget, min: f64, max: f64) -> Option<ZeroGeometry> {
     let trough = find_css(sc.upcast_ref(), "trough")?;
     let slider = find_css(&trough, "slider")?;
     let tb = trough.compute_bounds(target)?;

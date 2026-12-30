@@ -88,7 +88,6 @@ pub fn icon(name: &str, size: i32) -> gtk::DrawingArea {
     d.set_halign(gtk::Align::Center);
     d.set_valign(gtk::Align::Center);
     d.set_can_target(false);
-    d.add_css_class("icon");
     d.set_widget_name(&format!("icon-{name}"));
     set_icon(&d, name);
     d

@@ -17,10 +17,10 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-pub const REPORT_LONG: u8 = 0x11;
-pub const DEVICE_INDEX: u8 = 0xFF;
-pub const REPORT_LEN: usize = 20;
-pub const TIMEOUT: Duration = Duration::from_secs(1);
+const REPORT_LONG: u8 = 0x11;
+const DEVICE_INDEX: u8 = 0xFF;
+const REPORT_LEN: usize = 20;
+const TIMEOUT: Duration = Duration::from_secs(1);
 
 pub const FEATURE_ROOT: u16 = 0x0000;
 pub const FEATURE_EQUALIZER: u16 = 0x8310;
@@ -32,7 +32,7 @@ pub const FEATURE_LEDS: u16 = 0x8070;
 pub type Allowed = &'static [(u16, &'static [u8])];
 
 /// Headset (G733): the only features this app talks to on it, any of their functions.
-pub const HEADSET_ALLOWED: Allowed = &[
+const HEADSET_ALLOWED: Allowed = &[
     (FEATURE_ROOT, &[]),
     (FEATURE_EQUALIZER, &[]),
     (FEATURE_SIDETONE, &[]),
@@ -127,7 +127,6 @@ pub trait HidTransport {
 /// The real hidraw device node.
 pub struct Hidraw {
     file: std::fs::File,
-    pub path: PathBuf,
     /// Kept for as long as the node is open (headset only, see `headset::lock_headset`).
     pub lock: Option<crate::headset::DeviceLock>,
 }
@@ -140,7 +139,7 @@ impl Hidraw {
             .write(true)
             .custom_flags(libc::O_NONBLOCK)
             .open(path)?;
-        Ok(Hidraw { file, path: path.to_path_buf(), lock: None })
+        Ok(Hidraw { file, lock: None })
     }
 }
 

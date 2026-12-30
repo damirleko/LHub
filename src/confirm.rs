@@ -106,7 +106,7 @@ impl Sheet {
 }
 
 /// Under a change that cannot be undone.
-pub fn lost_short(value: &str) -> String {
+fn lost_short(value: &str) -> String {
     format!("Nema povratka na {value}")
 }
 
@@ -129,7 +129,7 @@ pub fn mode_icon(m: LedMode) -> &'static str {
 }
 
 /// Brightness 0…255 as a percentage.
-pub fn percent(b: u32) -> String {
+fn percent(b: u32) -> String {
     format!("{}%", (b.min(255) * 100 + 127) / 255)
 }
 
@@ -168,7 +168,7 @@ fn sentence(name: &str, old: &str, new: &str) -> String {
 }
 
 /// The row of one write operation (`from` = the mouse now, `to` = after the write).
-pub fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
+fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
     let pi = op.profile();
     let p = from.profiles.iter().find(|p| p.index == pi);
     let tp = to.profiles.iter().find(|p| p.index == pi);
@@ -318,7 +318,7 @@ pub fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
 
 /// The sheet for writing `ops` (going from `from` to `to`): one group per profile, in the order
 /// written, every operation one row. `used` = the profile the mouse uses (for the warning).
-pub fn mouse_sheet(from: &Mouse, to: &Mouse, ops: &[WriteOp], used: Option<u32>, restoring: bool, notes: Vec<String>) -> Sheet {
+fn mouse_sheet(from: &Mouse, to: &Mouse, ops: &[WriteOp], used: Option<u32>, restoring: bool, notes: Vec<String>) -> Sheet {
     let written = edit::written_profiles(ops);
     let groups = written
         .iter()
@@ -370,7 +370,7 @@ pub fn known_effect_icon(effect: u16) -> Option<&'static str> {
 
 /// Rows for one headset zone whose lighting differs: the effect (icons), the colour (circles),
 /// the brightness and the speed, each only when it differs and is sent.
-pub fn light_rows(name: &str, now: &Light, copy: &Light) -> Vec<Row> {
+fn light_rows(name: &str, now: &Light, copy: &Light) -> Vec<Row> {
     let mut rows = Vec::new();
     // No logo icon: the headset has no light in its logo.
     let icon = "sun";

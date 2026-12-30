@@ -24,9 +24,9 @@ use lhub::mouse::{self, BusError, Dpi, LedMode, Mapping, Mouse, MouseStatus, Pro
 use lhub::onboard::{self, Live, LiveMouse};
 
 use crate::svg::{self, set_tip};
-use crate::view;
+use crate::view::{self, clear, fill_looks, text_label};
 use crate::confirm_view;
-use crate::{clear, text_label, Ui};
+use crate::Ui;
 
 const SPECIAL: u32 = 1 << 30;
 /// Last entry of every button list: catch any key or combination.
@@ -47,6 +47,7 @@ const DPI_H: i32 = 80;
 const DPI_TRACK_Y: f64 = 46.0;
 const BLUE: (f64, f64, f64) = (0x61 as f64 / 255.0, 0xD6 as f64 / 255.0, 1.0);
 const WHITE: (f64, f64, f64) = (0.945, 0.945, 0.925);
+const AMBER: (f64, f64, f64) = (0.910, 0.690, 0.494);
 const FONT: &str = "MonaspiceNe Nerd Font";
 
 /// What the mouse itself uses right now (read over HID++, never from ratbagd's IsActive).
@@ -81,8 +82,6 @@ thread_local! {
     /// (profile, level) with a special value (not on libratbag's list) the person unlocked.
     static UNLOCKED: RefCell<Vec<(u32, u32)>> = const { RefCell::new(Vec::new()) };
 }
-
-const AMBER: (f64, f64, f64) = (0.910, 0.690, 0.494);
 
 /// The level as read from the mouse (before any change in the app).
 fn read_level(ui: &Ui, pi: u32, ri: u32) -> Option<Resolution> {
@@ -727,9 +726,6 @@ fn set_class(w: &impl IsA<gtk::Widget>, class: &str, on: bool) {
     }
 }
 
-
-use crate::view::fill_looks;
-
 fn centred_text(cr: &cairo::Context, text: &str, x: f64, baseline: f64, size: f64, c: (f64, f64, f64)) {
     cr.select_font_face(FONT, cairo::FontSlant::Normal, cairo::FontWeight::Bold);
     cr.set_font_size(size);
@@ -1061,7 +1057,6 @@ fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Mapping]) -> T
     }
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::None);
-    list.add_css_class("actions");
     // "Druga tipka…" first, then the mouse's own actions, then the keyboard keys in their own
     // group (closed unless the button already sends one of them), so the list is short.
     let mut rows = Vec::new();
@@ -1486,7 +1481,7 @@ fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) {
             _ => None,
         };
         if let Some(next) = pick {
-            open_neighbour(&u, pi, next);
+            open_neighbour(&u, next);
             return glib::Propagation::Stop;
         }
         glib::Propagation::Proceed
@@ -1676,7 +1671,7 @@ fn step_open_level(ui: &Rc<Ui>, pi: u32, up: bool) {
     }
 }
 
-fn open_neighbour(ui: &Rc<Ui>, _pi: u32, next: bool) {
+fn open_neighbour(ui: &Rc<Ui>, next: bool) {
     let Some(p) = shown(ui) else { return };
     let mut on: Vec<(u32, u32)> = p
         .resolutions
@@ -1691,13 +1686,6 @@ fn open_neighbour(ui: &Rc<Ui>, _pi: u32, next: bool) {
         ui.open_level.set(Some(*i));
         refresh(ui);
     }
-}
-
-fn led_modes(l: &mouse::Led) -> Vec<(LedMode, &'static str)> {
-    [(LedMode::Off, "off"), (LedMode::On, "sun"), (LedMode::Breathing, "wave"), (LedMode::Cycle, "cyc")]
-        .into_iter()
-        .filter(|(m, _)| l.modes.is_empty() || l.modes.contains(&m.code()))
-        .collect()
 }
 
 /// The two zone circles, the four effects of the picked zone, and its colour and brightness.
@@ -1778,7 +1766,6 @@ fn build_light(ui: &Rc<Ui>, p: &Profile, wide: bool) -> (gtk::Box, Option<LightC
     let mut effects = Vec::new();
     for (mode, icon) in [(LedMode::Off, "off"), (LedMode::On, "sun"), (LedMode::Breathing, "wave"), (LedMode::Cycle, "cyc")] {
         let b = svg::icon_button(icon, 22, &labels::led_mode_text(mode));
-        b.add_css_class("eff");
         view::key(&b, &format!("led-mode-{icon}"));
         let u = ui.clone();
         b.connect_clicked(move |_| {
@@ -2102,10 +2089,10 @@ fn fill_light(c: &LightCtl, p: &Profile, busy: bool) {
         b.set_sensitive(!busy);
     }
     let Some(led) = p.leds.iter().find(|l| l.index == li) else { return };
-    let usable: Vec<LedMode> = led_modes(led).into_iter().map(|(m, _)| m).collect();
     for (mode, b) in &c.effects {
         set_class(b, "on", led.mode == *mode);
-        b.set_sensitive(usable.contains(mode) && !busy);
+        let usable = led.modes.is_empty() || led.modes.contains(&mode.code());
+        b.set_sensitive(usable && !busy);
         set_tip(b, &format!("{}: {}", labels::g502_led_name(li), labels::led_mode_text(*mode)));
     }
     // In "Stalno" and "Isključeno" the mouse reports brightness 0 even while it lights.

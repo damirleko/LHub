@@ -354,7 +354,7 @@ pub fn open_nodes(nodes: Vec<PathBuf>) -> Result<Hidpp<crate::hidpp::Hidraw>, Re
 // Reading (read-only functions only)
 // ---------------------------------------------------------------------------
 
-pub fn read_eq_info<T: HidTransport>(h: &mut Hidpp<T>) -> Result<EqInfo, HidppError> {
+fn read_eq_info<T: HidTransport>(h: &mut Hidpp<T>) -> Result<EqInfo, HidppError> {
     let r = h.call(FEATURE_EQUALIZER, 0x0, &[])?;
     let count = r[0] as usize;
     let range = r[1] as i8;
@@ -382,7 +382,7 @@ pub fn read_eq_info<T: HidTransport>(h: &mut Hidpp<T>) -> Result<EqInfo, HidppEr
     Ok(EqInfo { bands_hz: bands, min_db: lo, max_db: hi })
 }
 
-pub fn read_eq<T: HidTransport>(h: &mut Hidpp<T>, bands: usize) -> Result<Vec<i8>, HidppError> {
+fn read_eq<T: HidTransport>(h: &mut Hidpp<T>, bands: usize) -> Result<Vec<i8>, HidppError> {
     let r = h.call(FEATURE_EQUALIZER, 0x2, &[0x00])?;
     Ok(r.iter().take(bands).map(|b| *b as i8).collect())
 }
@@ -413,11 +413,11 @@ pub fn read_charge<T: HidTransport>(h: &mut Hidpp<T>) -> Result<Option<Charge>, 
     })
 }
 
-pub fn read_auto_off<T: HidTransport>(h: &mut Hidpp<T>) -> Result<u8, HidppError> {
+fn read_auto_off<T: HidTransport>(h: &mut Hidpp<T>) -> Result<u8, HidppError> {
     Ok(h.call(FEATURE_POWER, 0x1, &[])?[0])
 }
 
-pub fn read_zones<T: HidTransport>(h: &mut Hidpp<T>) -> Result<Vec<Zone>, HidppError> {
+fn read_zones<T: HidTransport>(h: &mut Hidpp<T>) -> Result<Vec<Zone>, HidppError> {
     let r = h.call(FEATURE_LEDS, 0x0, &[])?;
     let mut zones = Vec::new();
     for z in 0..r[0].min(8) {
@@ -432,7 +432,7 @@ pub fn read_zones<T: HidTransport>(h: &mut Hidpp<T>) -> Result<Vec<Zone>, HidppE
     Ok(zones)
 }
 
-pub fn read_light<T: HidTransport>(h: &mut Hidpp<T>, zone: &Zone) -> Result<Light, HidppError> {
+fn read_light<T: HidTransport>(h: &mut Hidpp<T>, zone: &Zone) -> Result<Light, HidppError> {
     let r = h.call(FEATURE_LEDS, 0xE, &[zone.index])?;
     let slot = r[1];
     let effect = zone
@@ -554,7 +554,7 @@ pub fn light_text(l: &Light) -> String {
 }
 
 /// Sends one change without any checks (used by `apply` and `restore`).
-pub fn write_change<T: HidTransport>(h: &mut Hidpp<T>, s: &G733State, c: &Change) -> Result<(), String> {
+fn write_change<T: HidTransport>(h: &mut Hidpp<T>, s: &G733State, c: &Change) -> Result<(), String> {
     match c {
         Change::Eq(g) => {
             let info = s.eq_info.as_ref().ok_or("ekvilizator nije pročitan")?;

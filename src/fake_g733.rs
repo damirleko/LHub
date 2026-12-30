@@ -1,6 +1,6 @@
-//! A fake G733 receiver speaking HID++ 2.0, for tests. It answers 20-byte long reports the way
-//! the real headset does and can imitate faults: switched off, no answer, wrong answers,
-//! error replies and writes that do not stick.
+//! A fake G733 receiver speaking HID++ 2.0, for tests and the demo mode. It answers 20-byte
+//! long reports the way the real headset does and can imitate faults: switched off, no answer,
+//! wrong answers, error replies and writes that do not stick.
 
 use std::collections::VecDeque;
 use std::io;

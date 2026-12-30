@@ -1,8 +1,8 @@
 //! Is the G733 microphone muted? The headset does not tell (its button sends the same report for
-//! muting and unmuting, sometimes none), but a muted microphone delivers exact zeros and a live
-//! one never does, not even in silence. So the raw headset source is recorded with `parec` while
-//! somebody looks, and only looked at: nothing is stored, printed or changed. A mute set on the
-//! computer counts as muted too.
+//! muting and unmuting, sometimes none), but a muted microphone delivers exact zeros. A live one
+//! can do so too, in silence (see `mic_button`), so only a longer run of zeros counts as muted.
+//! The raw headset source is recorded with `parec` while somebody looks, and only looked at:
+//! nothing is stored, printed or changed. A mute set on the computer counts as muted too.
 
 use std::io::Read;
 use std::os::fd::AsRawFd;
@@ -182,10 +182,9 @@ impl Recording {
         }
         self.heard_at = Instant::now();
         self.rest.extend_from_slice(&buf[..n]);
-        let whole = self.rest.len() / 4 * 4;
-        let samples: Vec<f32> =
-            self.rest[..whole].chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
-        self.rest.drain(..whole);
+        let (whole, _) = self.rest.as_chunks::<4>();
+        let samples: Vec<f32> = whole.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        self.rest.drain(..samples.len() * 4);
         self.detector.feed(&samples);
         true
     }

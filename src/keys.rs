@@ -4,11 +4,11 @@
 
 use crate::mouse::{MacroEvent, Mapping};
 
-pub const KEY_ESC: u32 = 1;
-pub const KEY_LEFTCTRL: u32 = 29;
-pub const KEY_LEFTSHIFT: u32 = 42;
-pub const KEY_LEFTALT: u32 = 56;
-pub const KEY_LEFTMETA: u32 = 125;
+const KEY_ESC: u32 = 1;
+const KEY_LEFTCTRL: u32 = 29;
+const KEY_LEFTSHIFT: u32 = 42;
+const KEY_LEFTALT: u32 = 56;
+const KEY_LEFTMETA: u32 = 125;
 /// evdev codes of modifier keys (both sides, AltGr, Super).
 pub const MODIFIER_KEYS: [u32; 8] = [29, 42, 54, 56, 97, 100, 125, 126];
 

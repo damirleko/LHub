@@ -390,7 +390,7 @@ pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: boo
     let result = gtk::Box::new(gtk::Orientation::Vertical, 6);
     result.set_visible(false);
     mouse_page.append(&result);
-    let problems = text_label("", &["warn", "small"]);
+    let problems = view::text_label("", &["warn", "small"]);
     problems.set_visible(false);
     mouse_page.append(&problems);
     stack.add_named(&mouse_page, Some("mis"));
@@ -581,23 +581,6 @@ pub fn check_layout(ui: &Rc<Ui>) {
     set_shell_wide(ui, wide);
     mouse_card::render_mouse(ui);
     headset_card::render(ui);
-}
-
-pub fn text_label(text: &str, classes: &[&str]) -> gtk::Label {
-    let l = gtk::Label::new(Some(text));
-    l.set_xalign(0.0);
-    l.set_wrap(true);
-    l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-    for c in classes {
-        l.add_css_class(c);
-    }
-    l
-}
-
-pub fn clear(b: &gtk::Box) {
-    while let Some(c) = b.first_child() {
-        b.remove(&c);
-    }
 }
 
 fn render_loading(ui: &Rc<Ui>) {

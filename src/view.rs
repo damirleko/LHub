@@ -17,6 +17,23 @@ type PickHook = Box<dyn Fn(&str, (u8, u8, u8)) -> Option<(u8, u8, u8)>>;
 /// What a colour circle shows and the colour its picker opens on, shared.
 pub type CircleState = Rc<RefCell<(Look, (u8, u8, u8))>>;
 
+pub fn text_label(text: &str, classes: &[&str]) -> gtk::Label {
+    let l = gtk::Label::new(Some(text));
+    l.set_xalign(0.0);
+    l.set_wrap(true);
+    l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    for c in classes {
+        l.add_css_class(c);
+    }
+    l
+}
+
+pub fn clear(b: &gtk::Box) {
+    while let Some(c) = b.first_child() {
+        b.remove(&c);
+    }
+}
+
 /// A one-line success message over the bottom of the page: it never moves the content and
 /// disappears after 4 seconds.
 pub struct Toast {
@@ -24,7 +41,7 @@ pub struct Toast {
     gen: Rc<Cell<u32>>,
 }
 
-pub const TOAST_TIME: Duration = Duration::from_secs(4);
+const TOAST_TIME: Duration = Duration::from_secs(4);
 
 impl Toast {
     pub fn new() -> Self {
@@ -484,9 +501,7 @@ impl ColorCircle {
             self.area.queue_draw();
         }
     }
-}
 
-impl ColorCircle {
     /// What the circle shows, shared (tests read it).
     pub fn rgb_handle(&self) -> CircleState {
         self.state.clone()

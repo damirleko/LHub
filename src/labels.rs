@@ -196,11 +196,11 @@ pub fn led_mode_text(m: LedMode) -> String {
     }
 }
 
-/// G502 HERO LED names by index: zone 1 (index 0) is the "G" logo, zone 2 (index 1) the DPI
-/// dashes (confirmed by the person on the real mouse, 2026-12-29).
 /// After "Vrati prvu kopiju" when some values could not come back (never "everything is back").
 pub const MOUSE_RESTORED_EXCEPT: &str = "Nije sve vraćeno";
 
+/// G502 HERO LED names by index: zone 1 (index 0) is the "G" logo, zone 2 (index 1) the DPI
+/// dashes (confirmed by the person on the real mouse, 2026-12-29).
 pub fn g502_led_name(index: u32) -> String {
     match index {
         0 => "Logo".into(),
@@ -219,7 +219,7 @@ pub fn profile_title(index: u32) -> String {
 }
 
 /// Croatian plural of "promjena" for a count (1 promjena, 2–4 promjene, 5+ promjena).
-pub fn changes_word(n: usize) -> &'static str {
+fn changes_word(n: usize) -> &'static str {
     let (d, h) = (n % 10, n % 100);
     if (2..=4).contains(&d) && !(12..=14).contains(&h) {
         "promjene"
