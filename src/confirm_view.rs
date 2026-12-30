@@ -20,7 +20,6 @@ use lhub::labels;
 
 use crate::{svg, view};
 
-const FONT: &str = "MonaspiceNe Nerd Font";
 /// Widest the window gets (it is narrower in a narrow window).
 pub const MAX_W: i32 = 480;
 /// Narrowest window content with room for three tiles in a row.
@@ -40,16 +39,6 @@ pub fn last() -> Option<(adw::Dialog, TileRows)> {
     LAST.with(|l| l.borrow().clone())
 }
 
-fn text_in(cr: &cairo::Context, text: &str, cx: f64, cy: f64, size: f64, c: (f64, f64, f64)) {
-    cr.select_font_face(FONT, cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-    cr.set_font_size(size);
-    if let Ok(e) = cr.text_extents(text) {
-        cr.move_to(cx - e.x_advance() / 2.0, cy + e.height() / 2.0);
-    }
-    cr.set_source_rgb(c.0, c.1, c.2);
-    let _ = cr.show_text(text);
-}
-
 /// The profile circle: white ring, the profile's lighting, a white centre with its number.
 fn profile_circle(looks: &[Look], number: u32, size: i32) -> gtk::DrawingArea {
     let a = gtk::DrawingArea::new();
@@ -66,10 +55,7 @@ fn profile_circle(looks: &[Look], number: u32, size: i32) -> gtk::DrawingArea {
         cr.set_line_width(2.5);
         let _ = cr.stroke();
         view::fill_looks(cr, cx, cy, r - 5.0, &looks);
-        cr.arc(cx, cy, r * 0.34, 0.0, 2.0 * PI);
-        cr.set_source_rgb(1.0, 0.98, 0.9);
-        let _ = cr.fill();
-        text_in(cr, &number.to_string(), cx, cy, r * 0.42, (0.05, 0.06, 0.08));
+        view::number_disc(cr, cx, cy, r * 0.34, &number.to_string(), r * 0.42);
     });
     svg::set_tip(&a, &format!("Profil {number}"));
     a

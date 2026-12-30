@@ -336,6 +336,23 @@ fn hist_button(tip: &str, key: &str) -> gtk::Button {
     b
 }
 
+/// The page of one device: its content that scrolls, with the toast over it, and the (hidden) box
+/// for messages under it.
+fn build_page(class: &str, content: &gtk::Box) -> (gtk::Box, gtk::ScrolledWindow, view::Toast, gtk::Box) {
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    page.add_css_class(class);
+    let scroll = gtk::ScrolledWindow::new();
+    // Automatic, not Never: the page must never force the window wider than it is.
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Automatic);
+    scroll.set_child(Some(content));
+    let toast = view::Toast::new();
+    page.append(&view::with_toast(&scroll, &toast));
+    let result = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    result.set_visible(false);
+    page.append(&result);
+    (page, scroll, toast, result)
+}
+
 /// Builds every widget of the window (without showing it or reading devices).
 pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: bool, demo_confirm: bool) -> Rc<Ui> {
     window.set_size_request(360, 420);
@@ -374,37 +391,16 @@ pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: boo
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     stack.set_hhomogeneous(false);
 
-    // "Miš" page: content, messages under it.
-    let mouse_page = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    mouse_page.add_css_class("mis");
     let mouse = mouse_card::MouseView::new();
-    let mouse_scroll = gtk::ScrolledWindow::new();
-    // Automatic, not Never: the page must never force the window wider than it is.
-    mouse_scroll.set_hscrollbar_policy(gtk::PolicyType::Automatic);
-    mouse_scroll.set_child(Some(&mouse.top));
-    let mouse_toast = view::Toast::new();
-    mouse_page.append(&view::with_toast(&mouse_scroll, &mouse_toast));
-    let result = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    result.set_visible(false);
-    mouse_page.append(&result);
+    let (mouse_page, mouse_scroll, mouse_toast, result) = build_page("mis", &mouse.top);
     let problems = view::text_label("", &["warn", "small"]);
     problems.set_visible(false);
     mouse_page.append(&problems);
     stack.add_named(&mouse_page, Some("mis"));
 
-    // "Slušalice" page.
-    let hs_page = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    hs_page.add_css_class("hs");
     let hs_body = gtk::Box::new(gtk::Orientation::Vertical, 14);
     hs_body.set_vexpand(true);
-    let hs_scroll = gtk::ScrolledWindow::new();
-    hs_scroll.set_hscrollbar_policy(gtk::PolicyType::Automatic);
-    hs_scroll.set_child(Some(&hs_body));
-    let hs_toast = view::Toast::new();
-    hs_page.append(&view::with_toast(&hs_scroll, &hs_toast));
-    let hs_result = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    hs_result.set_visible(false);
-    hs_page.append(&hs_result);
+    let (hs_page, hs_scroll, hs_toast, hs_result) = build_page("hs", &hs_body);
     stack.add_named(&hs_page, Some("slusalice"));
     stack.set_visible_child_name(if headset_first { "slusalice" } else { "mis" });
     restore.set_visible(!headset_first);
@@ -555,11 +551,7 @@ fn set_shell_wide(ui: &Ui, wide: bool) {
     ui.rail_space.set_hexpand(!wide);
     ui.rail_space.set_vexpand(wide);
     for p in [&ui.mouse_page, &ui.hs_page, &ui.shell] {
-        if wide {
-            p.remove_css_class("narrow");
-        } else {
-            p.add_css_class("narrow");
-        }
+        view::set_class(p, "narrow", !wide);
     }
 }
 

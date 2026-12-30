@@ -17,6 +17,11 @@ type PickHook = Box<dyn Fn(&str, (u8, u8, u8)) -> Option<(u8, u8, u8)>>;
 /// What a colour circle shows and the colour its picker opens on, shared.
 pub type CircleState = Rc<RefCell<(Look, (u8, u8, u8))>>;
 
+/// The app's font and colours where something is drawn (elsewhere they come from style.css).
+pub const FONT: &str = "MonaspiceNe Nerd Font";
+pub const BLUE: (f64, f64, f64) = (0x61 as f64 / 255.0, 0xD6 as f64 / 255.0, 1.0);
+pub const WHITE: (f64, f64, f64) = (0.945, 0.945, 0.925);
+
 pub fn text_label(text: &str, classes: &[&str]) -> gtk::Label {
     let l = gtk::Label::new(Some(text));
     l.set_xalign(0.0);
@@ -32,6 +37,30 @@ pub fn clear(b: &gtk::Box) {
     while let Some(c) = b.first_child() {
         b.remove(&c);
     }
+}
+
+pub fn set_class(w: &impl IsA<gtk::Widget>, class: &str, on: bool) {
+    if on {
+        w.add_css_class(class);
+    } else {
+        w.remove_css_class(class);
+    }
+}
+
+/// Shows warnings and errors under a page, with their classes; without `lines` the box is hidden.
+/// Gives the cross that closes them, which the page places and connects itself.
+pub fn message_lines<S: AsRef<str>>(b: &gtk::Box, lines: &[(S, &str)]) -> Option<gtk::Button> {
+    clear(b);
+    b.set_visible(!lines.is_empty());
+    if lines.is_empty() {
+        return None;
+    }
+    b.add_css_class("card");
+    for (text, class) in lines {
+        // Not selectable: a message must never take the keyboard focus.
+        b.append(&text_label(text.as_ref(), &[class, "small"]));
+    }
+    Some(crate::svg::icon_button("x", 18, "Zatvori poruku"))
 }
 
 /// A one-line success message over the bottom of the page: it never moves the content and
@@ -131,18 +160,23 @@ pub fn keep(window: &impl IsA<gtk::Window>, page: &impl IsA<gtk::Widget>, scroll
     Kept { focus, scroll: scroll.vadjustment().value() }
 }
 
-pub fn find_named(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if root.widget_name() == name {
+/// `root` or the first widget inside it that `wanted` accepts.
+pub fn find(root: &gtk::Widget, wanted: &dyn Fn(&gtk::Widget) -> bool) -> Option<gtk::Widget> {
+    if wanted(root) {
         return Some(root.clone());
     }
     let mut c = root.first_child();
     while let Some(w) = c {
-        if let Some(f) = find_named(&w, name) {
+        if let Some(f) = find(&w, wanted) {
             return Some(f);
         }
         c = w.next_sibling();
     }
     None
+}
+
+pub fn find_named(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
+    find(root, &|w| w.widget_name() == name)
 }
 
 /// Puts focus back on the same control and the page back where it was.
@@ -231,48 +265,45 @@ pub fn dropdown(items: &[String], selected: usize, shrink: bool) -> gtk::DropDow
         d.set_list_factory(Some(&lf));
     }
     // GTK opens the list at its top (e.g. at 100 DPI); scroll it to the chosen value.
-    let mut c = d.first_child();
-    while let Some(w) = c {
-        if let Some(p) = w.downcast_ref::<gtk::Popover>() {
-            let dd = d.downgrade();
-            p.connect_map(move |p| {
-                let (dd, p) = (dd.clone(), p.clone());
-                // The list stays invisible until it is centred on the chosen value, so it never
-                // shows at the top first and then jumps.
-                p.set_opacity(0.0);
-                let shown = Rc::new(Cell::new(false));
-                let show = {
-                    let (p, shown) = (p.clone(), shown.clone());
-                    move || {
-                        if !shown.replace(true) {
-                            p.set_opacity(1.0);
-                        }
+    if let Some(p) = find_popover(&d) {
+        let dd = d.downgrade();
+        p.connect_map(move |p| {
+            let (dd, p) = (dd.clone(), p.clone());
+            // The list stays invisible until it is centred on the chosen value, so it never
+            // shows at the top first and then jumps.
+            p.set_opacity(0.0);
+            let shown = Rc::new(Cell::new(false));
+            let show = {
+                let (p, shown) = (p.clone(), shown.clone());
+                move || {
+                    if !shown.replace(true) {
+                        p.set_opacity(1.0);
                     }
-                };
-                // Never stays hidden, whatever happens.
-                let fallback = show.clone();
-                glib::timeout_add_local_once(std::time::Duration::from_millis(250), fallback);
-                // After the list got its size, otherwise GTK ignores the scroll.
-                glib::idle_add_local_once(move || {
-                    let Some(dd) = dd.upgrade() else { return show() };
-                    let Some(lv) = find_list_view(p.upcast_ref()) else { return show() };
-                    let pos = dd.selected();
-                    if pos == gtk::INVALID_LIST_POSITION {
-                        return show();
+                }
+            };
+            // Never stays hidden, whatever happens.
+            let fallback = show.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(250), fallback);
+            // After the list got its size, otherwise GTK ignores the scroll.
+            glib::idle_add_local_once(move || {
+                let Some(dd) = dd.upgrade() else { return show() };
+                let lv = find(p.upcast_ref(), &|w| w.is::<gtk::ListView>()).and_downcast::<gtk::ListView>();
+                let Some(lv) = lv else { return show() };
+                let pos = dd.selected();
+                if pos == gtk::INVALID_LIST_POSITION {
+                    return show();
+                }
+                lv.scroll_to(pos, gtk::ListScrollFlags::FOCUS, None);
+                // Then put the chosen value in the middle of the list, and only then show it.
+                let n = dd.model().map(|m| m.n_items()).unwrap_or(0);
+                glib::timeout_add_local_once(std::time::Duration::from_millis(30), move || {
+                    if let (Some(adj), true) = (lv.vadjustment(), n > 0) {
+                        adj.set_value(centred(pos, n, adj.upper(), adj.page_size()));
                     }
-                    lv.scroll_to(pos, gtk::ListScrollFlags::FOCUS, None);
-                    // Then put the chosen value in the middle of the list, and only then show it.
-                    let n = dd.model().map(|m| m.n_items()).unwrap_or(0);
-                    glib::timeout_add_local_once(std::time::Duration::from_millis(30), move || {
-                        if let (Some(adj), true) = (lv.vadjustment(), n > 0) {
-                            adj.set_value(centred(pos, n, adj.upper(), adj.page_size()));
-                        }
-                        glib::idle_add_local_once(show);
-                    });
+                    glib::idle_add_local_once(show);
                 });
             });
-        }
-        c = w.next_sibling();
+        });
     }
     d
 }
@@ -284,30 +315,8 @@ pub fn centred(pos: u32, n: u32, upper: f64, page: f64) -> f64 {
     v.clamp(0.0, (upper - page).max(0.0))
 }
 
-#[cfg(test)]
 pub fn find_popover(d: &gtk::DropDown) -> Option<gtk::Popover> {
-    let mut c = d.first_child();
-    while let Some(w) = c {
-        if let Some(p) = w.downcast_ref::<gtk::Popover>() {
-            return Some(p.clone());
-        }
-        c = w.next_sibling();
-    }
-    None
-}
-
-fn find_list_view(root: &gtk::Widget) -> Option<gtk::ListView> {
-    if let Some(lv) = root.downcast_ref::<gtk::ListView>() {
-        return Some(lv.clone());
-    }
-    let mut c = root.first_child();
-    while let Some(w) = c {
-        if let Some(f) = find_list_view(&w) {
-            return Some(f);
-        }
-        c = w.next_sibling();
-    }
-    None
+    find(d.upcast_ref(), &|w| w.is::<gtk::Popover>()).and_downcast()
 }
 
 /// A confirmation dialog in the app's font and blue, about 480 px wide.
@@ -316,12 +325,7 @@ pub fn alert(heading: &str, body: &str) -> adw::AlertDialog {
     d.add_css_class("moji");
     // About 480 px wide when the window has room for it (a narrow window keeps the default).
     d.connect_map(|d| {
-        let wide = d.root().is_some_and(|r| r.width() >= 560);
-        if wide {
-            d.add_css_class("w480");
-        } else {
-            d.remove_css_class("w480");
-        }
+        set_class(d, "w480", d.root().is_some_and(|r| r.width() >= 560));
     });
     d
 }
@@ -359,6 +363,35 @@ pub fn fill_looks(cr: &gtk::cairo::Context, cx: f64, cy: f64, r: f64, looks: &[L
     }
 }
 
+/// The light middle of a profile circle with the profile's number.
+pub fn number_disc(cr: &gtk::cairo::Context, cx: f64, cy: f64, r: f64, number: &str, size: f64) {
+    cr.arc(cx, cy, r, 0.0, 2.0 * std::f64::consts::PI);
+    cr.set_source_rgb(1.0, 0.98, 0.9);
+    let _ = cr.fill();
+    cr.select_font_face(FONT, gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
+    cr.set_font_size(size);
+    if let Ok(e) = cr.text_extents(number) {
+        cr.move_to(cx - e.x_advance() / 2.0, cy + e.height() / 2.0);
+    }
+    cr.set_source_rgb(0.05, 0.06, 0.08);
+    let _ = cr.show_text(number);
+}
+
+/// For the lines from a tile to its part on a device drawing.
+pub fn leader_style(cr: &gtk::cairo::Context) {
+    cr.set_source_rgba(WHITE.0, WHITE.1, WHITE.2, 0.42);
+    cr.set_line_width(1.2);
+}
+
+/// The dots where those lines end.
+pub fn leader_dots(cr: &gtk::cairo::Context, ends: &[(f64, f64)]) {
+    cr.set_source_rgb(WHITE.0, WHITE.1, WHITE.2);
+    for (x, y) in ends {
+        cr.arc(*x, *y, 4.0, 0.0, 2.0 * std::f64::consts::PI);
+        let _ = cr.fill();
+    }
+}
+
 /// A small profile circle: the lighting with the number on a white disc ("?" when not known).
 pub fn badge(size: i32) -> gtk::DrawingArea {
     let a = gtk::DrawingArea::new();
@@ -378,16 +411,7 @@ pub fn set_badge(a: &gtk::DrawingArea, looks: &[Look], number: Option<u32>) {
         let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
         let r = cx.min(cy);
         fill_looks(cr, cx, cy, r, &looks);
-        cr.arc(cx, cy, r * 0.54, 0.0, 2.0 * std::f64::consts::PI);
-        cr.set_source_rgb(1.0, 0.98, 0.9);
-        let _ = cr.fill();
-        cr.select_font_face("MonaspiceNe Nerd Font", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
-        cr.set_font_size(r * 0.72);
-        if let Ok(e) = cr.text_extents(&text) {
-            cr.move_to(cx - e.x_advance() / 2.0, cy + e.height() / 2.0);
-        }
-        cr.set_source_rgb(0.05, 0.06, 0.08);
-        let _ = cr.show_text(&text);
+        number_disc(cr, cx, cy, r * 0.54, &text, r * 0.72);
     });
     a.queue_draw();
 }
@@ -417,11 +441,7 @@ impl UsesMark {
     pub fn set(&self, used: Option<(u32, &[Look])>, other: bool, tip: &str) {
         self.text.set_text(if used.is_some() { "Miš koristi" } else { "Profil miša nije poznat" });
         set_badge(&self.badge, used.map(|u| u.1).unwrap_or(&[]), used.map(|u| u.0));
-        if other || used.is_none() {
-            self.root.add_css_class("other");
-        } else {
-            self.root.remove_css_class("other");
-        }
+        set_class(&self.root, "other", other || used.is_none());
         crate::svg::set_tip(&self.root, tip);
     }
 }

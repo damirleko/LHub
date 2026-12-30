@@ -24,7 +24,7 @@ use lhub::mouse::{self, Dpi, LedMode, Mapping, Mouse, MouseStatus, Profile, Reso
 use lhub::onboard::{self, Live, LiveMouse};
 
 use crate::svg::{self, set_tip};
-use crate::view::{self, clear, fill_looks, text_label};
+use crate::view::{self, clear, fill_looks, set_class, text_label, BLUE, FONT, WHITE};
 use crate::confirm_view;
 use crate::Ui;
 
@@ -44,10 +44,7 @@ const DPI_PAD: f64 = 34.0;
 pub const DPI_GAP: f64 = 58.0;
 const DPI_H: i32 = 80;
 const DPI_TRACK_Y: f64 = 46.0;
-const BLUE: (f64, f64, f64) = (0x61 as f64 / 255.0, 0xD6 as f64 / 255.0, 1.0);
-const WHITE: (f64, f64, f64) = (0.945, 0.945, 0.925);
 const AMBER: (f64, f64, f64) = (0.910, 0.690, 0.494);
-const FONT: &str = "MonaspiceNe Nerd Font";
 
 /// What the mouse itself uses right now (read over HID++, never from ratbagd's IsActive).
 #[derive(Debug, Clone, PartialEq)]
@@ -649,17 +646,7 @@ pub fn update_actions(ui: &Rc<Ui>) {
 /// Warnings and errors under the page; they stay until "Zatvori poruku".
 /// With `offer_restore` a "Vrati prvu kopiju" button is added.
 fn set_result(ui: &Rc<Ui>, lines: &[(&str, &str)], offer_restore: bool) {
-    clear(&ui.result);
-    if lines.is_empty() {
-        ui.result.set_visible(false);
-        return;
-    }
-    ui.result.add_css_class("card");
-    for (text, class) in lines {
-        // Not selectable: a message must never take the keyboard focus.
-        let l = text_label(text, &[class, "small"]);
-        ui.result.append(&l);
-    }
+    let Some(close) = view::message_lines(&ui.result, lines) else { return };
     let btns = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     if offer_restore && ui.first_copy_exists() {
         let b = gtk::Button::new();
@@ -676,12 +663,10 @@ fn set_result(ui: &Rc<Ui>, lines: &[(&str, &str)], offer_restore: bool) {
         b.connect_clicked(move |_| on_restore(&u));
         btns.append(&b);
     }
-    let close = svg::icon_button("x", 18, "Zatvori poruku");
     let u = ui.clone();
     close.connect_clicked(move |_| set_result(&u, &[], false));
     btns.append(&close);
     ui.result.append(&btns);
-    ui.result.set_visible(true);
 }
 
 /// Changes the collected (unwritten) mouse, then the cross and check mark.
@@ -712,14 +697,6 @@ fn action_options() -> Vec<Mapping> {
     }
     v.push(Mapping::None);
     v
-}
-
-fn set_class(w: &impl IsA<gtk::Widget>, class: &str, on: bool) {
-    if on {
-        w.add_css_class(class);
-    } else {
-        w.remove_css_class(class);
-    }
 }
 
 fn centred_text(cr: &cairo::Context, text: &str, x: f64, baseline: f64, size: f64, c: (f64, f64, f64)) {
@@ -1265,8 +1242,7 @@ fn build_stage(tiles: &[TileCtl], drawing: Rc<svg::Drawing>) -> (gtk::Overlay, g
     area.set_draw_func(move |_, cr, w, h| {
         let g = stage_geom(w as f64, h as f64);
         drawing.render(cr, g.ox, g.oy, g.dw, g.dh);
-        cr.set_source_rgba(WHITE.0, WHITE.1, WHITE.2, 0.42);
-        cr.set_line_width(1.2);
+        view::leader_style(cr);
         let mut ends = Vec::new();
         for b in &buttons {
             let (Some(f), Some(a)) = (art::mouse_tile_place(*b), art::mouse_anchor(*b)) else { continue };
@@ -1286,11 +1262,7 @@ fn build_stage(tiles: &[TileCtl], drawing: Rc<svg::Drawing>) -> (gtk::Overlay, g
             let _ = cr.stroke();
             ends.push((ax, ay));
         }
-        for (x, y) in ends {
-            cr.arc(x, y, 4.0, 0.0, 2.0 * PI);
-            cr.set_source_rgb(WHITE.0, WHITE.1, WHITE.2);
-            let _ = cr.fill();
-        }
+        view::leader_dots(cr, &ends);
     });
     (o, area)
 }
