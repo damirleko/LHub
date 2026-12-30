@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::art;
 use crate::hidpp::{
     HidTransport, Hidpp, HidppError, FEATURE_EQUALIZER, FEATURE_LEDS, FEATURE_POWER, FEATURE_SIDETONE,
 };
@@ -131,7 +132,7 @@ impl Light {
         if effect == self.effect {
             return self.clone();
         }
-        let color = if self.uses_color() { self.color() } else { (0x61, 0xD6, 0xFF) };
+        let color = if self.uses_color() { self.color() } else { art::START_COLOR };
         let bright = self.brightness().filter(|b| *b > 0).unwrap_or(100);
         build_light(effect, color, bright, 0)
     }
@@ -217,7 +218,7 @@ pub fn effect_name(id: u16) -> String {
 }
 
 /// Everything read from the headset. `None` = this part could not be read (see `notes`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct G733State {
     pub eq_info: Option<EqInfo>,
     pub eq: Option<Vec<i8>>,
@@ -354,7 +355,7 @@ pub fn open_nodes(nodes: Vec<PathBuf>) -> Result<Hidpp<crate::hidpp::Hidraw>, Re
 // Reading (read-only functions only)
 // ---------------------------------------------------------------------------
 
-pub fn read_eq_info<T: HidTransport>(h: &mut Hidpp<T>) -> Result<EqInfo, HidppError> {
+fn read_eq_info<T: HidTransport>(h: &mut Hidpp<T>) -> Result<EqInfo, HidppError> {
     let r = h.call(FEATURE_EQUALIZER, 0x0, &[])?;
     let count = r[0] as usize;
     let range = r[1] as i8;
@@ -382,7 +383,7 @@ pub fn read_eq_info<T: HidTransport>(h: &mut Hidpp<T>) -> Result<EqInfo, HidppEr
     Ok(EqInfo { bands_hz: bands, min_db: lo, max_db: hi })
 }
 
-pub fn read_eq<T: HidTransport>(h: &mut Hidpp<T>, bands: usize) -> Result<Vec<i8>, HidppError> {
+fn read_eq<T: HidTransport>(h: &mut Hidpp<T>, bands: usize) -> Result<Vec<i8>, HidppError> {
     let r = h.call(FEATURE_EQUALIZER, 0x2, &[0x00])?;
     Ok(r.iter().take(bands).map(|b| *b as i8).collect())
 }
@@ -413,11 +414,11 @@ pub fn read_charge<T: HidTransport>(h: &mut Hidpp<T>) -> Result<Option<Charge>, 
     })
 }
 
-pub fn read_auto_off<T: HidTransport>(h: &mut Hidpp<T>) -> Result<u8, HidppError> {
+fn read_auto_off<T: HidTransport>(h: &mut Hidpp<T>) -> Result<u8, HidppError> {
     Ok(h.call(FEATURE_POWER, 0x1, &[])?[0])
 }
 
-pub fn read_zones<T: HidTransport>(h: &mut Hidpp<T>) -> Result<Vec<Zone>, HidppError> {
+fn read_zones<T: HidTransport>(h: &mut Hidpp<T>) -> Result<Vec<Zone>, HidppError> {
     let r = h.call(FEATURE_LEDS, 0x0, &[])?;
     let mut zones = Vec::new();
     for z in 0..r[0].min(8) {
@@ -432,7 +433,7 @@ pub fn read_zones<T: HidTransport>(h: &mut Hidpp<T>) -> Result<Vec<Zone>, HidppE
     Ok(zones)
 }
 
-pub fn read_light<T: HidTransport>(h: &mut Hidpp<T>, zone: &Zone) -> Result<Light, HidppError> {
+fn read_light<T: HidTransport>(h: &mut Hidpp<T>, zone: &Zone) -> Result<Light, HidppError> {
     let r = h.call(FEATURE_LEDS, 0xE, &[zone.index])?;
     let slot = r[1];
     let effect = zone
@@ -449,15 +450,7 @@ pub fn read_light<T: HidTransport>(h: &mut Hidpp<T>, zone: &Zone) -> Result<Ligh
 /// Reads everything. A headset that does not answer at all gives `Offline`; a single feature
 /// that is missing only leaves that part empty with a note.
 pub fn read_state<T: HidTransport>(h: &mut Hidpp<T>) -> Result<G733State, ReadError> {
-    let mut s = G733State {
-        eq_info: None,
-        eq: None,
-        sidetone: None,
-        auto_off: None,
-        zones: vec![],
-        lights: vec![],
-        notes: vec![],
-    };
+    let mut s = G733State::default();
     // Sidetone first: if the headset is off this fails fast and nothing else is tried.
     match read_sidetone(h) {
         Ok(v) => s.sidetone = Some(v),
@@ -529,8 +522,12 @@ impl Change {
     }
 }
 
+pub fn db_text(v: i8) -> String {
+    if v > 0 { format!("+{v}") } else { v.to_string() }
+}
+
 pub fn eq_text(g: &[i8]) -> String {
-    g.iter().map(|v| if *v > 0 { format!("+{v}") } else { v.to_string() }).collect::<Vec<_>>().join(" ")
+    g.iter().map(|v| db_text(*v)).collect::<Vec<_>>().join(" ")
 }
 
 pub fn auto_off_text(m: u8) -> String {
@@ -544,8 +541,7 @@ pub fn auto_off_text(m: u8) -> String {
 pub fn light_text(l: &Light) -> String {
     let mut t = effect_name(l.effect);
     if l.uses_color() {
-        let c = l.color();
-        t.push_str(&format!(" #{:02X}{:02X}{:02X}", c.0, c.1, c.2));
+        t.push_str(&format!(" {}", art::hex(l.color())));
     }
     if let Some(b) = l.brightness() {
         t.push_str(&format!(" {b}%"));
@@ -554,7 +550,7 @@ pub fn light_text(l: &Light) -> String {
 }
 
 /// Sends one change without any checks (used by `apply` and `restore`).
-pub fn write_change<T: HidTransport>(h: &mut Hidpp<T>, s: &G733State, c: &Change) -> Result<(), String> {
+fn write_change<T: HidTransport>(h: &mut Hidpp<T>, s: &G733State, c: &Change) -> Result<(), String> {
     match c {
         Change::Eq(g) => {
             let info = s.eq_info.as_ref().ok_or("ekvilizator nije pročitan")?;
@@ -709,6 +705,20 @@ fn read_or_outcome<T: HidTransport>(h: &mut Hidpp<T>, out: &mut Outcome, what: &
     }
 }
 
+/// Reads the headset after writing `changes` and notes what is not on it.
+fn read_after<T: HidTransport>(h: &mut Hidpp<T>, out: &mut Outcome, when: &str, changes: &[Change]) {
+    match read_state(h) {
+        Ok(after) => {
+            out.mismatches = changes.iter().filter_map(|c| compare(c, &after)).collect();
+            out.state = Some(after);
+        }
+        Err(e) => {
+            out.offline = matches!(e, ReadError::Offline(_));
+            out.mismatches.push(format!("{when}: {}", e.text()));
+        }
+    }
+}
+
 /// Writes one change: read, first backup, write, read again, compare.
 pub fn apply<T: HidTransport>(h: &mut Hidpp<T>, backup_dir: &Path, change: &Change) -> Outcome {
     let mut out = Outcome::default();
@@ -733,18 +743,7 @@ pub fn apply<T: HidTransport>(h: &mut Hidpp<T>, backup_dir: &Path, change: &Chan
     if let Err(e) = write_change(h, &before, change) {
         out.error = Some(format!("Zapisivanje nije uspjelo: {e}"));
     }
-    match read_state(h) {
-        Ok(after) => {
-            if let Some(m) = compare(change, &after) {
-                out.mismatches.push(m);
-            }
-            out.state = Some(after);
-        }
-        Err(e) => {
-            out.offline = matches!(e, ReadError::Offline(_));
-            out.mismatches.push(format!("Nakon zapisivanja: {}", e.text()));
-        }
-    }
+    read_after(h, &mut out, "Nakon zapisivanja", std::slice::from_ref(change));
     out
 }
 
@@ -782,16 +781,7 @@ pub fn restore<T: HidTransport>(h: &mut Hidpp<T>, backup_dir: &Path) -> Outcome 
     if !errors.is_empty() {
         out.error = Some(errors.join("\n"));
     }
-    match read_state(h) {
-        Ok(after) => {
-            out.mismatches = changes.iter().filter_map(|c| compare(c, &after)).collect();
-            out.state = Some(after);
-        }
-        Err(e) => {
-            out.offline = matches!(e, ReadError::Offline(_));
-            out.mismatches.push(format!("Nakon vraćanja: {}", e.text()));
-        }
-    }
+    read_after(h, &mut out, "Nakon vraćanja", &changes);
     out
 }
 
@@ -827,10 +817,7 @@ pub fn load_my_eq(dir: &Path) -> Option<Vec<i8>> {
 }
 
 pub fn save_my_eq(dir: &Path, g: &[i8]) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let tmp = dir.join(format!(".{MY_EQ_FILE}.tmp"));
-    std::fs::write(&tmp, serde_json::to_string(g).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, dir.join(MY_EQ_FILE)).map_err(|e| e.to_string())
+    crate::watch::write_json(&dir.join(MY_EQ_FILE), &g).map_err(|e| e.to_string())
 }
 
 pub fn band_label(hz: u32) -> String {

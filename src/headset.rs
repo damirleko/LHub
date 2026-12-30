@@ -1,7 +1,8 @@
-//! Headset backend: reads the G733 state by running `headsetcontrol -o json`.
+//! Whether the G733 is connected and how full its battery is, read with `headsetcontrol -o json`.
 //!
 //! Only `-o json` (status + battery) is run. Sidetone, lighting and the equalizer go over
-//! HID++ (see `g733.rs`), never through headsetcontrol.
+//! HID++ (see `g733.rs`), never through headsetcontrol. The locks between the LHub processes and
+//! the running of other programs, also used by the microphone and the background watch, are here too.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -14,8 +15,8 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 /// USB product id of the G733 as printed by headsetcontrol.
-pub const G733_PRODUCT_ID: &str = "0x0ab5";
-pub const LOGITECH_VENDOR_ID: &str = "0x046d";
+const G733_PRODUCT_ID: &str = "0x0ab5";
+const LOGITECH_VENDOR_ID: &str = "0x046d";
 
 /// Error text when the other LHub process keeps the headset for longer than `LOCK_WAIT`.
 pub const BUSY: &str = "Slušalice su zauzete. Pokušaj ponovno.";

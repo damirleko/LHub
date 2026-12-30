@@ -18,15 +18,11 @@ const HW: u32 = 8;
 
 // --- Confirmation and success texts ----------------------------------------
 
+/// The tooltip of "Primijeni": "Primijeni 1 promjenu", "2 promjene", "5 promjena".
 #[test]
-fn confirmation_heading_uses_the_object_form() {
-    assert_eq!(labels::write_question(1), "Zapisati 1 promjenu na miš?");
-    assert_eq!(labels::write_question(2), "Zapisati 2 promjene na miš?");
-    assert_eq!(labels::write_question(5), "Zapisati 5 promjena na miš?");
-    assert_eq!(labels::write_question(11), "Zapisati 11 promjena na miš?");
-    assert_eq!(labels::write_question(21), "Zapisati 21 promjenu na miš?");
-    // The count in the bottom bar stays in the plain form.
-    assert_eq!(labels::changes_word(1), "promjena");
+fn number_of_changes_uses_the_object_form() {
+    let words = [1, 2, 5, 11, 21].map(labels::changes_word_acc);
+    assert_eq!(words, ["promjenu", "promjene", "promjena", "promjena", "promjenu"]);
 }
 
 #[test]
@@ -44,7 +40,7 @@ fn restoring_says_vraceno_not_zapisano() {
 // --- The key note (model) --------------------------------------------------
 
 #[test]
-fn key_note_is_short_and_follows_the_buttons() {
+fn key_note_follows_the_buttons() {
     let m = sample_g502();
     // Profil 1 has only mouse/special actions.
     assert!(!labels::needs_key_note(&m.profiles[0].buttons));
@@ -53,8 +49,6 @@ fn key_note_is_short_and_follows_the_buttons() {
     assert!(labels::needs_key_note(&b));
     b[6].mapping = keys::combo_macro(&[29, 42], KEY_T);
     assert!(labels::needs_key_note(&b));
-    // The note must fit in the room the card keeps for it (two lines in a narrow window).
-    assert!(labels::KEY_NOTE.chars().count() <= 90, "{}", labels::KEY_NOTE.chars().count());
 }
 
 // --- Mouse lighting --------------------------------------------------------

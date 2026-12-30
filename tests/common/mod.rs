@@ -5,6 +5,7 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use lhub::headset::{Battery, Headset, HeadsetStatus};
 use lhub::mouse::{self, Mouse, MouseStatus, PropertyBus};
 
 /// Writing without the real waits.
@@ -15,6 +16,23 @@ pub fn read(bus: &dyn PropertyBus) -> Mouse {
         MouseStatus::Ready(m) => m,
         other => panic!("not ready: {other:?}"),
     }
+}
+
+/// What headsetcontrol says about the G733.
+pub fn status(battery: Battery) -> HeadsetStatus {
+    HeadsetStatus::Ready(Headset { capabilities: vec!["battery".into()], battery })
+}
+
+pub fn level(percent: u8) -> HeadsetStatus {
+    status(Battery::Level { percent, charging: false })
+}
+
+pub fn charging(percent: u8) -> HeadsetStatus {
+    status(Battery::Level { percent, charging: true })
+}
+
+pub fn off() -> HeadsetStatus {
+    status(Battery::Unavailable("BATTERY_UNAVAILABLE".into()))
 }
 
 /// A path of its own in the temporary folder, removed when dropped (also when the test fails).

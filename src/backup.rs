@@ -52,16 +52,16 @@ pub fn load_first_copy(dir: &Path) -> Result<Option<BackupFile>, String> {
     Ok(Some(b))
 }
 
-/// Makes sure a complete, readable first copy exists. Returns its path and whether it was
-/// created now. An existing copy is never replaced; if it is unreadable, this fails so that
+/// Makes sure a complete, readable first copy exists. Returns whether it was created now.
+/// An existing copy is never replaced; if it is unreadable, this fails so that
 /// nothing gets written to the mouse without a usable backup.
-pub fn ensure_first_copy(dir: &Path, mouse: &Mouse) -> Result<(PathBuf, bool), String> {
+pub fn ensure_first_copy(dir: &Path, mouse: &Mouse) -> Result<bool, String> {
     let path = first_copy_path(dir);
     if let Some(existing) = load_first_copy(dir)? {
         if !existing.mouse.model.starts_with(G502_MODEL_PREFIX) {
             return Err("Postojeća prva kopija ne pripada mišu G502 HERO.".into());
         }
-        return Ok((path, false));
+        return Ok(false);
     }
     if !mouse.complete() {
         return Err("Miš nije vratio sve postavke, pa nema što spremiti.".into());
@@ -80,13 +80,13 @@ pub fn ensure_first_copy(dir: &Path, mouse: &Mouse) -> Result<(PathBuf, bool), S
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             // Someone else created it in the meantime: keep theirs, but it must be readable.
             load_first_copy(dir)?.ok_or("Prva kopija je nestala.")?;
-            return Ok((path, false));
+            return Ok(false);
         }
         Err(e) => return Err(format!("Kopija se ne može spremiti kao {}: {e}", path.display())),
     }
     // Read it back: only a copy that loads and matches counts.
     match load_first_copy(dir)? {
-        Some(b) if b.mouse == *mouse => Ok((path, true)),
+        Some(b) if b.mouse == *mouse => Ok(true),
         _ => Err(format!("Spremljena kopija {} se ne podudara s mišem.", path.display())),
     }
 }

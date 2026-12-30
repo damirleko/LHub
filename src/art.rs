@@ -8,7 +8,7 @@
 //!   dots and their numbers apart.
 
 use crate::g733::{self, G733State, Light, ZonePlace, EFFECT_CYCLE, EFFECT_OFF};
-use crate::mouse::{Led, LedMode, Mapping, Profile};
+use crate::mouse::{Led, LedMode, Mapping, Profile, SPECIAL_BASE};
 
 pub const MOUSE_SVG: &str = include_str!("../izgled/mis.svg");
 pub const HEADSET_SVG: &str = include_str!("../izgled/slusalice.svg");
@@ -16,6 +16,8 @@ pub const MOUSE_SIZE: (f64, f64) = (1248.0, 2088.0);
 pub const HEADSET_SIZE: (f64, f64) = (1470.0, 1764.0);
 /// A zone that is off (or black).
 pub const ZONE_OFF: &str = "#39424E";
+/// Colour of a light that had none when it gets an effect with a colour.
+pub const START_COLOR: (u8, u8, u8) = (0x61, 0xD6, 0xFF);
 const RAINBOW_ID: &str = "moji-duga";
 
 /// How a lighting zone looks on a drawing or a circle.
@@ -70,7 +72,7 @@ pub fn profile_looks(p: &Profile) -> Vec<Look> {
 
 /// Sets the colour of the group `<g id="…">` (attribute `attr`, "fill" or "stroke"). Off removes
 /// the group's glow (the inner group with a filter); a rainbow uses a gradient.
-pub fn recolor(svg: &str, id: &str, attr: &str, look: Look) -> String {
+fn recolor(svg: &str, id: &str, attr: &str, look: Look) -> String {
     let open = format!("<g id=\"{id}\"");
     let Some(start) = svg.find(&open) else { return svg.to_string() };
     let tag_end = start + svg[start..].find('>').unwrap_or(0);
@@ -223,8 +225,6 @@ pub fn mouse_button_short(button: u32) -> String {
 /// Grid order (narrow window): top row first, then left column top to bottom, then right.
 pub const MOUSE_GRID_ORDER: [u32; 11] = [0, 2, 1, 10, 9, 7, 6, 5, 8, 4, 3];
 
-const SPECIAL: u32 = 1 << 30;
-
 /// The icon of an action, if it has one.
 pub fn action_icon(m: &Mapping) -> Option<&'static str> {
     Some(match m {
@@ -234,7 +234,7 @@ pub fn action_icon(m: &Mapping) -> Option<&'static str> {
         Mapping::Button(4) => "left",
         Mapping::Button(5) => "right",
         Mapping::None => "off",
-        Mapping::Special(s) => match s.wrapping_sub(SPECIAL) {
+        Mapping::Special(s) => match s.wrapping_sub(SPECIAL_BASE) {
             2 => "left",
             3 => "right",
             4 | 7 | 9 | 15 => "up",
@@ -276,7 +276,7 @@ pub fn action_short(m: &Mapping) -> String {
             }
             None => "Makro".into(),
         },
-        Mapping::Special(s) => match s.wrapping_sub(SPECIAL) {
+        Mapping::Special(s) => match s.wrapping_sub(SPECIAL_BASE) {
             1 => "2×".into(),
             6 => "Kotač".into(),
             17 => "G-shift".into(),

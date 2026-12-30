@@ -20,15 +20,14 @@ use lhub::keys::{self, Captured, Mods};
 use lhub::labels;
 use lhub::levels;
 use lhub::confirm::{self, Device};
-use lhub::mouse::{self, BusError, Dpi, LedMode, Mapping, Mouse, MouseStatus, Profile, Resolution, SystemBus};
+use lhub::mouse::{self, Dpi, LedMode, Mapping, Mouse, MouseStatus, Profile, Resolution, SystemBus};
 use lhub::onboard::{self, Live, LiveMouse};
 
 use crate::svg::{self, set_tip};
-use crate::view;
+use crate::view::{self, clear, fill_looks, set_class, text_label, BLUE, FONT, WHITE};
 use crate::confirm_view;
-use crate::{clear, text_label, Ui};
+use crate::Ui;
 
-const SPECIAL: u32 = 1 << 30;
 /// Last entry of every button list: catch any key or combination.
 const OTHER_KEY: &str = "Druga tipka…";
 /// Button tile around the drawing (px).
@@ -45,9 +44,7 @@ const DPI_PAD: f64 = 34.0;
 pub const DPI_GAP: f64 = 58.0;
 const DPI_H: i32 = 80;
 const DPI_TRACK_Y: f64 = 46.0;
-const BLUE: (f64, f64, f64) = (0x61 as f64 / 255.0, 0xD6 as f64 / 255.0, 1.0);
-const WHITE: (f64, f64, f64) = (0.945, 0.945, 0.925);
-const FONT: &str = "MonaspiceNe Nerd Font";
+const AMBER: (f64, f64, f64) = (0.910, 0.690, 0.494);
 
 /// What the mouse itself uses right now (read over HID++, never from ratbagd's IsActive).
 #[derive(Debug, Clone, PartialEq)]
@@ -81,8 +78,6 @@ thread_local! {
     /// (profile, level) with a special value (not on libratbag's list) the person unlocked.
     static UNLOCKED: RefCell<Vec<(u32, u32)>> = const { RefCell::new(Vec::new()) };
 }
-
-const AMBER: (f64, f64, f64) = (0.910, 0.690, 0.494);
 
 /// The level as read from the mouse (before any change in the app).
 fn read_level(ui: &Ui, pi: u32, ri: u32) -> Option<Resolution> {
@@ -404,10 +399,7 @@ pub fn demo_shown_profile() -> u32 {
 pub fn read_mouse_now() -> MouseStatus {
     match SystemBus::connect() {
         Ok(bus) => mouse::read_mouse(&bus),
-        Err(BusError::NoBus(e)) | Err(BusError::Call(e)) => {
-            MouseStatus::ServiceUnavailable(format!("Sistemska sabirnica nije dostupna: {e}"))
-        }
-        Err(BusError::ServiceMissing) => MouseStatus::ServiceUnavailable("Usluga ratbagd ne radi.".into()),
+        Err(e) => MouseStatus::unavailable(e),
     }
 }
 
@@ -654,17 +646,7 @@ pub fn update_actions(ui: &Rc<Ui>) {
 /// Warnings and errors under the page; they stay until "Zatvori poruku".
 /// With `offer_restore` a "Vrati prvu kopiju" button is added.
 fn set_result(ui: &Rc<Ui>, lines: &[(&str, &str)], offer_restore: bool) {
-    clear(&ui.result);
-    if lines.is_empty() {
-        ui.result.set_visible(false);
-        return;
-    }
-    ui.result.add_css_class("card");
-    for (text, class) in lines {
-        // Not selectable: a message must never take the keyboard focus.
-        let l = text_label(text, &[class, "small"]);
-        ui.result.append(&l);
-    }
+    let Some(close) = view::message_lines(&ui.result, lines) else { return };
     let btns = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     if offer_restore && ui.first_copy_exists() {
         let b = gtk::Button::new();
@@ -681,12 +663,10 @@ fn set_result(ui: &Rc<Ui>, lines: &[(&str, &str)], offer_restore: bool) {
         b.connect_clicked(move |_| on_restore(&u));
         btns.append(&b);
     }
-    let close = svg::icon_button("x", 18, "Zatvori poruku");
     let u = ui.clone();
     close.connect_clicked(move |_| set_result(&u, &[], false));
     btns.append(&close);
     ui.result.append(&btns);
-    ui.result.set_visible(true);
 }
 
 /// Changes the collected (unwritten) mouse, then the cross and check mark.
@@ -710,7 +690,7 @@ fn shown(ui: &Ui) -> Option<Profile> {
 fn action_options() -> Vec<Mapping> {
     let mut v: Vec<Mapping> = (1..=5).map(Mapping::Button).collect();
     for s in [1, 9, 10, 7, 11, 12, 13, 2, 3, 4, 5, 17] {
-        v.push(Mapping::Special(SPECIAL + s));
+        v.push(Mapping::Special(mouse::SPECIAL_BASE + s));
     }
     for k in [1, 28, 57, 15, 14, 113, 114, 115, 164, 163, 165] {
         v.push(Mapping::Key(k));
@@ -718,17 +698,6 @@ fn action_options() -> Vec<Mapping> {
     v.push(Mapping::None);
     v
 }
-
-fn set_class(w: &impl IsA<gtk::Widget>, class: &str, on: bool) {
-    if on {
-        w.add_css_class(class);
-    } else {
-        w.remove_css_class(class);
-    }
-}
-
-
-use crate::view::fill_looks;
 
 fn centred_text(cr: &cairo::Context, text: &str, x: f64, baseline: f64, size: f64, c: (f64, f64, f64)) {
     cr.select_font_face(FONT, cairo::FontSlant::Normal, cairo::FontWeight::Bold);
@@ -1061,7 +1030,6 @@ fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Mapping]) -> T
     }
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::None);
-    list.add_css_class("actions");
     // "Druga tipka…" first, then the mouse's own actions, then the keyboard keys in their own
     // group (closed unless the button already sends one of them), so the list is short.
     let mut rows = Vec::new();
@@ -1112,7 +1080,7 @@ fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Mapping]) -> T
         while let Some(r) = c {
             // The group header has an arrow, not a check mark: never focus it here.
             let action = !r.has_css_class("group") && r.get_visible();
-            if action && r.first_child().and_then(|h| h.last_child()).map(|k| k.opacity() > 0.5).unwrap_or(false) {
+            if action && r.first_child().and_then(|h| h.last_child()).is_some_and(|k| k.opacity() > 0.5) {
                 let r = r.clone();
                 glib::idle_add_local_once(move || {
                     r.grab_focus();
@@ -1129,7 +1097,7 @@ fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Mapping]) -> T
         match kinds.get(i) {
             Some(RowKind::KeysHeader) => {
                 // Opens or closes the keyboard group; the list stays open.
-                let open = !key_rows.borrow().first().map(|r| r.get_visible()).unwrap_or(false);
+                let open = !key_rows.borrow().first().is_some_and(|r| r.get_visible());
                 for r in key_rows.borrow().iter() {
                     r.set_visible(open);
                 }
@@ -1274,8 +1242,7 @@ fn build_stage(tiles: &[TileCtl], drawing: Rc<svg::Drawing>) -> (gtk::Overlay, g
     area.set_draw_func(move |_, cr, w, h| {
         let g = stage_geom(w as f64, h as f64);
         drawing.render(cr, g.ox, g.oy, g.dw, g.dh);
-        cr.set_source_rgba(WHITE.0, WHITE.1, WHITE.2, 0.42);
-        cr.set_line_width(1.2);
+        view::leader_style(cr);
         let mut ends = Vec::new();
         for b in &buttons {
             let (Some(f), Some(a)) = (art::mouse_tile_place(*b), art::mouse_anchor(*b)) else { continue };
@@ -1295,11 +1262,7 @@ fn build_stage(tiles: &[TileCtl], drawing: Rc<svg::Drawing>) -> (gtk::Overlay, g
             let _ = cr.stroke();
             ends.push((ax, ay));
         }
-        for (x, y) in ends {
-            cr.arc(x, y, 4.0, 0.0, 2.0 * PI);
-            cr.set_source_rgb(WHITE.0, WHITE.1, WHITE.2);
-            let _ = cr.fill();
-        }
+        view::leader_dots(cr, &ends);
     });
     (o, area)
 }
@@ -1486,7 +1449,7 @@ fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) {
             _ => None,
         };
         if let Some(next) = pick {
-            open_neighbour(&u, pi, next);
+            open_neighbour(&u, next);
             return glib::Propagation::Stop;
         }
         glib::Propagation::Proceed
@@ -1676,7 +1639,7 @@ fn step_open_level(ui: &Rc<Ui>, pi: u32, up: bool) {
     }
 }
 
-fn open_neighbour(ui: &Rc<Ui>, _pi: u32, next: bool) {
+fn open_neighbour(ui: &Rc<Ui>, next: bool) {
     let Some(p) = shown(ui) else { return };
     let mut on: Vec<(u32, u32)> = p
         .resolutions
@@ -1691,13 +1654,6 @@ fn open_neighbour(ui: &Rc<Ui>, _pi: u32, next: bool) {
         ui.open_level.set(Some(*i));
         refresh(ui);
     }
-}
-
-fn led_modes(l: &mouse::Led) -> Vec<(LedMode, &'static str)> {
-    [(LedMode::Off, "off"), (LedMode::On, "sun"), (LedMode::Breathing, "wave"), (LedMode::Cycle, "cyc")]
-        .into_iter()
-        .filter(|(m, _)| l.modes.is_empty() || l.modes.contains(&m.code()))
-        .collect()
 }
 
 /// The two zone circles, the four effects of the picked zone, and its colour and brightness.
@@ -1776,9 +1732,9 @@ fn build_light(ui: &Rc<Ui>, p: &Profile, wide: bool) -> (gtk::Box, Option<LightC
     let ebox = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     ebox.set_valign(gtk::Align::Center);
     let mut effects = Vec::new();
-    for (mode, icon) in [(LedMode::Off, "off"), (LedMode::On, "sun"), (LedMode::Breathing, "wave"), (LedMode::Cycle, "cyc")] {
+    for mode in [LedMode::Off, LedMode::On, LedMode::Breathing, LedMode::Cycle] {
+        let icon = confirm::mode_icon(mode);
         let b = svg::icon_button(icon, 22, &labels::led_mode_text(mode));
-        b.add_css_class("eff");
         view::key(&b, &format!("led-mode-{icon}"));
         let u = ui.clone();
         b.connect_clicked(move |_| {
@@ -1922,7 +1878,7 @@ fn fill(ui: &Rc<Ui>, c: &Ctl, base: &Mouse, m: &Mouse, p: &Profile, live: &LiveS
         set_tip(&t.menu, &tile_tip(b));
         t.menu.set_sensitive(!busy);
         for (mapping, check) in &t.rows {
-            let on = mapping.as_ref().map(|x| edit::same_mapping(x, &b.mapping)).unwrap_or(false);
+            let on = mapping.as_ref().is_some_and(|x| edit::same_mapping(x, &b.mapping));
             check.set_opacity(if on { 1.0 } else { 0.0 });
         }
     }
@@ -2014,13 +1970,7 @@ fn fill_dpi(ui: &Rc<Ui>, c: &DpiCtl, base: &Mouse, p: &Profile, live: &LiveState
         return;
     };
     let current = levels::value(r);
-    let mut tags: Vec<&str> = vec![];
-    if r.active {
-        tags.push("aktivna");
-    }
-    if r.default {
-        tags.push("zadana");
-    }
+    let tags = levels::tags(r);
     let tail = if tags.is_empty() { String::new() } else { format!(" ({})", tags.join(", ")) };
     let is_locked = locked(ui, pi, r.index);
     let special_tip = levels::is_special(r).then(|| levels::special_tip(&r.dpi.label()));
@@ -2102,10 +2052,10 @@ fn fill_light(c: &LightCtl, p: &Profile, busy: bool) {
         b.set_sensitive(!busy);
     }
     let Some(led) = p.leds.iter().find(|l| l.index == li) else { return };
-    let usable: Vec<LedMode> = led_modes(led).into_iter().map(|(m, _)| m).collect();
     for (mode, b) in &c.effects {
         set_class(b, "on", led.mode == *mode);
-        b.set_sensitive(usable.contains(mode) && !busy);
+        let usable = led.modes.is_empty() || led.modes.contains(&mode.code());
+        b.set_sensitive(usable && !busy);
         set_tip(b, &format!("{}: {}", labels::g502_led_name(li), labels::led_mode_text(*mode)));
     }
     // In "Stalno" and "Isključeno" the mouse reports brightness 0 even while it lights.
@@ -2302,7 +2252,7 @@ pub fn on_discard(ui: &Rc<Ui>) {
 /// and default), then the confirmation. Nothing can be written in demo mode.
 pub fn demo_confirmation(ui: &Rc<Ui>) {
     let kind = DEMO_KIND.with(|k| k.borrow().clone());
-    let special = (1u32 << 30) + 13;
+    let special = mouse::SPECIAL_BASE + 13;
     let mut shown = 1;
     let base = ui.base.borrow().clone();
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
@@ -2465,13 +2415,6 @@ pub fn on_restore(ui: &Rc<Ui>) {
         let dir = dir.clone();
         run_job(&u, true, move |bus, live| edit::restore_first_copy(bus, live, &dir, edit::Timing::REAL));
     });
-}
-
-/// The test hook for `--demo-potvrda` text checks.
-#[cfg(test)]
-pub fn confirmation_body(ui: &Rc<Ui>) -> Option<String> {
-    let (Some(base), Some(edited)) = (ui.base.borrow().clone(), ui.edited.borrow().clone()) else { return None };
-    labels::write_target_note(&edit::written_profiles(&edit::diff(&base, &edited)), ui.live.borrow().live().map(|l| l.profile))
 }
 
 /// The mouse's own interface when it could not be opened: every use says why.

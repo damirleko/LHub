@@ -1,5 +1,5 @@
-//! DPI level rules for the "DPI" card: what a click on a level does, which labels a level
-//! carries and when the "Uključena" / "Zadana" switches may be used.
+//! DPI level rules for the "DPI" card: which labels a level carries and when the "Uključena" /
+//! "Zadana" switches may be used.
 //! Only the collected (unwritten) mouse model is changed here; writing stays in `edit`.
 
 use crate::mouse::{Dpi, Profile, Resolution};
@@ -19,12 +19,6 @@ pub fn tags(r: &Resolution) -> Vec<&'static str> {
     v
 }
 
-/// Click on a level tile: only opens the level for editing (enabled or not). The active level
-/// never changes here; that is `make_active` ("Postavi kao aktivnu"). Returns the level to open.
-pub fn click(p: &Profile, index: u32) -> Option<u32> {
-    p.resolutions.iter().any(|r| r.index == index).then_some(index)
-}
-
 /// Why "Postavi kao aktivnu" cannot be used on this level (`None` = it can).
 pub fn activate_blocked(r: &Resolution) -> Option<&'static str> {
     if r.active {
@@ -34,18 +28,6 @@ pub fn activate_blocked(r: &Resolution) -> Option<&'static str> {
     } else {
         None
     }
-}
-
-/// "Postavi kao aktivnu": makes an enabled level the active one.
-pub fn make_active(p: &mut Profile, index: u32) -> Result<(), &'static str> {
-    let r = p.resolutions.iter().find(|r| r.index == index).ok_or("Nema te razine.")?;
-    if r.disabled {
-        return Err("Isključena razina ne može biti aktivna. Prvo je uključi.");
-    }
-    for x in &mut p.resolutions {
-        x.active = x.index == index;
-    }
-    Ok(())
 }
 
 /// Why the "Uključena" switch cannot be turned off for this level (`None` = it can).
@@ -80,10 +62,7 @@ pub fn set_enabled(p: &mut Profile, index: u32, on: bool) -> Result<(), &'static
     if on && r.disabled {
         // A switched-off level holds the smallest value (100): starting there would make the
         // mouse unusably slow, so it starts at 800 DPI (or the nearest value the mouse accepts).
-        let d = match r.dpi {
-            Dpi::Single(d) => d,
-            Dpi::Xy(x, _) => x,
-        };
+        let d = value(r);
         let smallest = r.supported.iter().copied().min().unwrap_or(100);
         if d <= smallest {
             let start = r.supported.iter().copied().filter(|v| *v >= ENABLED_START_DPI).min();
@@ -121,24 +100,23 @@ pub fn value(r: &Resolution) -> u32 {
     }
 }
 
+/// Is `dpi` on libratbag's list for this level? (Without a list the caller decides.)
+pub fn accepts(r: &Resolution, dpi: &Dpi) -> bool {
+    match dpi {
+        Dpi::Single(d) => r.supported.contains(d),
+        Dpi::Xy(x, y) => r.supported.contains(x) && r.supported.contains(y),
+    }
+}
+
 /// A value the mouse has but is not on libratbag's list (libratbag 0.18 accepts only listed
 /// values): once it is changed, it can never be set again, not by hand and not from the first copy.
 pub fn is_special(r: &Resolution) -> bool {
-    !r.supported.is_empty()
-        && match r.dpi {
-            Dpi::Single(d) => !r.supported.contains(&d),
-            Dpi::Xy(x, y) => !r.supported.contains(&x) || !r.supported.contains(&y),
-        }
+    !r.supported.is_empty() && !accepts(r, &r.dpi)
 }
 
 /// Tooltip of a special value.
 pub fn special_tip(value: &str) -> String {
     format!("{value} je posebna vrijednost. Ako je promijeniš, više je nećeš moći vratiti.")
-}
-
-/// Added to a confirmation line that loses a special value.
-pub fn lost_note(value: &str) -> String {
-    format!("Vrijednost {value} se poslije ne može vratiti.")
 }
 
 /// Values a level can be set to: the ones the mouse offers plus the value it had when read

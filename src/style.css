@@ -8,7 +8,6 @@ window.moji.background {
 .shell {
   /* Fills the window: the compositor draws the border and rounds the corners. */
   background-color: rgba(16, 21, 29, 0.91);
-  padding: 16px;
   color: #F1F1EC;
   font-family: "MonaspiceNe Nerd Font", "Monaspace Neon", monospace;
   font-size: 14px;
@@ -104,16 +103,6 @@ popover label, popover button { font-size: 13px; }
   font-weight: 700;
 }
 
-.hs dropdown > button {
-  min-height: 36px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.08);
-  background-image: none;
-  border: none;
-  box-shadow: none;
-  font-weight: 700;
-}
-
 /* Equalizer: no fill from the bottom; the blue part from 0 is drawn by the app. */
 scale.eq highlight { background: none; }
 scale.eq { padding-left: 0; padding-right: 0; }
@@ -144,8 +133,9 @@ dialog.moji .capture { font-size: 18px; font-weight: 700; color: #61D6FF; }
 .narrow button.chip { padding: 0 2px; }
 
 /* ---- Bar with icons, drawings, icon buttons (izgled/mis.png, slusalice.png). ---- */
-.shell { padding: 14px 18px 14px 14px; }
-.shell.narrow { padding: 12px; }
+/* No right padding: the edge of the window belongs to the scroll bar, so it never lies over a control. */
+.shell { padding: 14px 0 14px 14px; }
+.shell.narrow { padding: 12px 0 12px 12px; }
 .rail { padding-right: 14px; border-right: 1px solid rgba(255, 255, 255, 0.07); }
 .narrow .rail { padding: 0 0 10px 0; border-right: none; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
 
@@ -253,7 +243,7 @@ spinbutton.dpispin > button { min-width: 30px; min-height: 30px; padding: 0; bac
 
 /* Report rate: bolt and number, the number opens the choice. */
 .rate { color: rgba(241, 241, 236, 0.78); }
-.rate dropdown > button, .mis .rate dropdown > button {
+.mis .rate dropdown > button {
   background: none;
   min-height: 32px;
   padding: 0 4px;
@@ -266,17 +256,13 @@ spinbutton.dpispin > button { min-width: 30px; min-height: 30px; padding: 0; bac
 
 /* Headset tiles, battery, equalizer. */
 .hstile { padding: 10px 12px; border-radius: 16px; background: rgba(22, 28, 38, 0.82); }
-button.chip.tchip { min-height: 34px; min-width: 30px; padding: 0 4px; background: none; font-weight: 700; font-size: 14px; }
+button.chip.tchip { min-height: 34px; min-width: 0; padding: 0 2px; background: none; font-weight: 700; font-size: 14px; }
 button.chip.tchip:hover { background: rgba(255, 255, 255, 0.08); }
 button.chip.tchip.on { background: #61D6FF; color: #08090a; }
 .shell button.chip.tchip:disabled { background: none; }
 .shell button.chip.tchip.on:disabled { background: rgba(97, 214, 255, 0.45); color: #08090a; }
 .num { font-weight: 700; font-size: 15px; }
 .battery { font-weight: 700; font-size: 16px; }
-.battery.ok { color: #86D993; }
-.battery.low { color: #D89B6A; }
-.battery.bad { color: #FF8A80; }
-.battery.dim { color: rgba(241, 241, 236, 0.69); }
 /* Under the drawn microphone: muted or live. */
 .micsign { border-radius: 8px; background: rgba(22, 28, 38, 0.82); border: 1px solid alpha(currentColor, 0.6); }
 .micsign.muted { color: #FF8A80; }
@@ -345,7 +331,7 @@ dialog.confirm button.ccancel:hover { background-color: rgba(255, 255, 255, 0.14
 dialog.confirm button.cok { background-color: #61D6FF; background-image: none; color: #08090A; font-size: 17px; font-weight: 800; }
 dialog.confirm button.cok:hover { background-color: #8AE2FF; }
 dialog.confirm button:focus-visible { outline: 2px solid #F1F1EC; outline-offset: 2px; }
-.narrow dialog.confirm .cbody, dialog.confirm.narrow .cbody { margin: 16px; }
+dialog.confirm.narrow .cbody { margin: 16px; }
 
 dialog.confirm .cfade {
   background-image: linear-gradient(to bottom, rgba(24, 29, 38, 0), rgba(24, 29, 38, 0.97));
@@ -365,7 +351,6 @@ popover > contents, popover > arrow {
 }
 popover.actionlist row:hover { background-color: rgba(97, 214, 255, 0.12); }
 popover.actionlist row:selected, popover.actionlist row:active { background-color: rgba(97, 214, 255, 0.22); }
-popover.actionlist .ddcheck { color: #61D6FF; }
 popover.actionlist row.group { border-top: 1px solid rgba(255, 255, 255, 0.08); margin-top: 4px; }
 popover.actionlist .grouphead { font-weight: 700; color: #9AA0A8; }
 popover.actionlist .grouparrow { color: #61D6FF; font-weight: 700; }
@@ -394,11 +379,7 @@ window.dialog scale highlight, window.dialog check:checked { background-color: #
 .onblue { border-radius: 999px; box-shadow: 0 0 0 2px #08090a; }
 .tiletext.small { font-size: 10px; }
 .tiletext.tiny { font-size: 9px; }
-button.chip.tchip { min-width: 0; padding: 0 2px; }
 
-/* The edge of the window belongs to the scroll bar, so it never lies over a control. */
-.shell { padding-right: 0; }
-.shell.narrow { padding-right: 0; }
 .shell.narrow .rail { margin-right: 12px; }
 .mis > box, .mis > label, .hs > box, .mis > overlay > scrolledwindow > viewport > box, .hs > overlay > scrolledwindow > viewport > box { margin-right: 18px; }
 .narrow .mis > box, .narrow .mis > label, .narrow .hs > box, .narrow .mis > overlay > scrolledwindow > viewport > box, .narrow .hs > overlay > scrolledwindow > viewport > box { margin-right: 12px; }

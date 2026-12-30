@@ -53,13 +53,16 @@ fn props(items: Vec<(&str, PropValue)>) -> Props {
 
 const R: &str = "org.freedesktop.ratbag1.";
 
+/// (active, report rate, levels with (dpi, active, default, disabled)).
+type FakeProfile = (bool, u32, Vec<(u32, bool, bool, bool)>);
+
 impl FakeBus {
     fn put(&mut self, path: &str, iface: &str, p: Props) {
         self.objects.insert((path.into(), format!("{R}{iface}")), p);
     }
 
-    /// Adds a device; `profiles` = (active, report rate, dpis with (dpi, active, default, disabled)).
-    fn add_device(&mut self, dev: &str, name: &str, model: &str, profiles: &[(bool, u32, Vec<(u32, bool, bool, bool)>)]) {
+    /// Adds a device.
+    fn add_device(&mut self, dev: &str, name: &str, model: &str, profiles: &[FakeProfile]) {
         let base = "/org/freedesktop/ratbag1";
         let mut ppaths = Vec::new();
         for (pi, (active, rate, dpis)) in profiles.iter().enumerate() {
@@ -277,7 +280,9 @@ fn headset_battery_level() {
     let HeadsetStatus::Ready(h) = headset::read_headset(&fake) else { panic!() };
     assert_eq!(h.battery, Battery::Level { percent: 74, charging: false });
     assert!(h.can("sidetone") && h.can("lights"));
-    assert_eq!(fake.calls.borrow()[0], vec!["headsetcontrol", "-o", "json"]);
+    // headsetcontrol only reads the battery: nothing but the status read is ever run. Sidetone and
+    // lighting go over HID++ (tests in g733_hidpp.rs).
+    assert_eq!(*fake.calls.borrow(), vec![vec!["headsetcontrol", "-o", "json"]]);
 }
 
 #[test]
@@ -322,18 +327,4 @@ fn headset_not_connected_or_tool_missing() {
     assert!(matches!(headset::read_headset(&timeout), HeadsetStatus::Error(_)));
 
     assert!(matches!(headset::read_headset(&FakeHeadsetControl::json("garbage")), HeadsetStatus::Error(_)));
-}
-
-/// headsetcontrol is now only used to read the battery. Sidetone and lighting moved to HID++
-/// (tests in g733_hidpp.rs). This checks that nothing but the status read is ever run.
-#[test]
-fn headset_reading_never_sets_anything() {
-    let fake = FakeHeadsetControl::json(&g733_json("success", "BATTERY_AVAILABLE", 74, None));
-    let _ = headset::read_headset(&fake);
-    assert_eq!(*fake.calls.borrow(), vec![vec!["headsetcontrol".to_string(), "-o".into(), "json".into()]]);
-    for call in fake.calls.borrow().iter() {
-        for forbidden in ["-s", "-l", "-e", "--sidetone", "--light", "--equalizer"] {
-            assert!(!call.iter().any(|a| a == forbidden), "write flag used: {call:?}");
-        }
-    }
 }

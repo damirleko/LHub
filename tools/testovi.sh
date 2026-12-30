@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs every test, side by side. The window checks are shared out over several processes, each on an
 # invisible display of its own (headless sway), so no window opens on the person's screen.
+# The bar widget's tests (traka/test) run with Qt's offscreen platform.
 # With --popis it also lists the window checks and how long each took.
 # Without a display `cargo test` skips the window checks and still says "ok"; here that is a failure.
 set -euo pipefail
@@ -58,6 +59,7 @@ while read -r kind name binary; do
   start "$kind-$name" "$dir/run-$kind-$name" "$binary" --skip ui_tests::window_checks
 done <"$dir/binaries"
 start doc "$dir/run-doc" cargo test --locked --offline --doc
+start traka "$dir/run-traka" QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input traka/test
 
 for i in $(seq "$parts"); do
   display=
@@ -101,6 +103,14 @@ find "$dir" -maxdepth 1 -name '*.log' ! -name 'prozori-*' -exec grep -h '^test r
   END { printf "Testovi bez prozora: %d prolazi, %d ne prolazi, %d preskočeno.\n", passed, failed, ignored }'
 if [ "${1:-}" = --popis ]; then cat "$dir/checks"; fi
 echo "Provjere prozora: $ran od ${total:-?}."
+# The totals also count Qt's own setup and cleanup steps, so count the tests themselves.
+widget="$(grep -c '^PASS .*::test_' "$dir/traka.log" || true)"
+if [ "$widget" != 0 ] && grep -q '^Totals: .* 0 failed, 0 skipped' "$dir/traka.log"; then
+  echo "Testovi widgeta za traku: $widget prolazi."
+else
+  echo "Testovi widgeta za traku nisu prošli ili se nisu izvršili." >&2
+  failed=1
+fi
 if [ "$failed" != 0 ]; then
   echo "Testovi ne prolaze." >&2
   exit 1

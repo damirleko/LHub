@@ -163,14 +163,19 @@ struct Told {
 }
 
 impl Told {
+    /// A low battery is said again.
+    fn rearm_low(&mut self) {
+        self.low = false;
+        self.critical = false;
+    }
+
     /// Off and unknown change nothing, so switching the headset off and on repeats nothing.
     fn next(&mut self, r: Reading) -> Option<Notice> {
         if r.state != State::On {
             return None;
         }
         if r.charging || r.percent.is_some_and(|p| p > REARM_ABOVE) {
-            self.low = false;
-            self.critical = false;
+            self.rearm_low();
         }
         // Full is said on the headset's word only, and again once it was used off the charger.
         if r.charge == Some(Charge::Discharging) && r.percent.is_some_and(|p| p < 100) {
@@ -212,8 +217,7 @@ impl Memory {
         }
         if let (Some(then), Some(p)) = (self.percent, r.percent) {
             if p > then.saturating_add(CHANGED_BY) {
-                told.low = false;
-                told.critical = false;
+                told.rearm_low();
             }
             if p.saturating_add(CHANGED_BY) < then {
                 told.full = false;
@@ -232,6 +236,7 @@ struct Snapshot {
     updated: u64,
 }
 
+#[derive(Default)]
 pub struct Watcher {
     file: PathBuf,
     told: Told,
@@ -253,18 +258,7 @@ pub struct Watcher {
 
 impl Watcher {
     pub fn new(file: PathBuf) -> Self {
-        Watcher {
-            file,
-            told: Told::default(),
-            memory: None,
-            remembered: None,
-            written: None,
-            off_since: None,
-            card: None,
-            last_read: None,
-            missed: 0,
-            mic: None,
-        }
+        Watcher { file, ..Default::default() }
     }
 
     /// Also remembers in `memory` what was said. A missing or damaged file is an empty memory.
@@ -369,12 +363,12 @@ impl Watcher {
             match send(&card) {
                 // The card already says the battery is low.
                 Ok(()) => notice = notice.filter(|n| !matches!(n, Notice::Low(_))),
-                Err(e) => eprintln!("Obavijest nije poslana: {e}"),
+                Err(e) => log_unsent(&e),
             }
         }
         if let Some(n) = notice {
             if let Err(e) = send(&n) {
-                eprintln!("Obavijest nije poslana: {e}");
+                log_unsent(&e);
                 self.told = before;
             }
         }
@@ -400,6 +394,10 @@ impl Watcher {
         self.written = Some(s);
         Ok(())
     }
+}
+
+fn log_unsent(e: &str) {
+    eprintln!("Obavijest nije poslana: {e}");
 }
 
 /// Through a temporary file and a rename, so a reader never sees half a file.
@@ -499,7 +497,7 @@ pub fn run() -> Result<(), String> {
         mic_button::follow(&button, STEP, &mut mic_button::open_real, &mut |muted| {
             // A card that cannot be sent now is dropped.
             if let Err(e) = notify(&Notice::Mic { muted }) {
-                eprintln!("Obavijest nije poslana: {e}");
+                log_unsent(&e);
             }
         })
     });

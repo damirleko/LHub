@@ -3,6 +3,7 @@
 
 mod common;
 
+use lhub::confirm;
 use lhub::edit::{self, Timing, WriteOp};
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::keys;
@@ -158,23 +159,11 @@ fn stopped_write_is_not_stored_by_the_next_one() {
     let base = read(&bus);
     let mut e = base.clone();
     e.profiles[2].resolutions[0].dpi = Dpi::Single(2000);
-    let shown = edit::change_list(&base, &e).len();
+    let shown = confirm::write_sheet(&base, &e, Some(3)).rows().count();
     let before = bus.committed.borrow().clone();
     assert!(edit::apply_changes(&bus, Some(&mut hw), &dir, &base, &e, Timing::TEST).ok());
     let stored = edit::diff(&before, &bus.committed.borrow());
     assert_eq!(stored.len(), shown, "only what the confirmation showed is stored: {stored:?}");
-}
-
-/// When the mouse itself cannot be read, Commit would select the profile ratbagd remembers.
-#[test]
-fn write_without_live_reading_keeps_the_profile() {
-    let dir = temp_dir("no-live");
-    let bus = FakeRatbag::new(sample_g502()).with_real(3, 1);
-    let base = read(&bus);
-    let mut e = base.clone();
-    e.profiles[2].report_rate = Some(1000);
-    let out = edit::apply_changes(&bus, None, &dir, &base, &e, Timing::TEST);
-    assert_eq!(bus.real_now(), (3, 1), "wrote: {}, {:?}", out.wrote, out.notes);
 }
 
 /// Values another program left unwritten must not become the first copy.

@@ -14,6 +14,7 @@ use adw::prelude::*;
 use gtk::{gdk, glib};
 
 use lhub::art::{self, Look};
+use lhub::confirm;
 use lhub::fake::{g502_supported_dpi, sample_g502, FakeRatbag};
 use lhub::fake_g733::FakeG733;
 use lhub::g733::{self, ReadError};
@@ -180,8 +181,7 @@ fn wait_until(what: &str, done: impl FnMut() -> bool) {
 
 /// Where everything in the window is (also during a dialog's or a list's opening animation).
 fn picture(root: &gtk::Widget) -> Vec<f64> {
-    let mut all = Vec::new();
-    all_widgets(root, &mut all);
+    let all = widgets(root);
     let mut out = Vec::new();
     for w in all.iter().filter(|w| w.is_mapped()) {
         if let Some(b) = w.parent().and_then(|p| w.compute_bounds(&p)) {
@@ -250,8 +250,7 @@ fn tip(w: &gtk::Widget) -> String {
 /// slider or auto power-off keeps the page where it was, and the controls are not rebuilt.
 fn headset_stays_put_in_low_window(w: i32, h: i32) {
     // Not resizable: Hyprland then floats it at exactly this size (as for screenshots).
-    let window = adw::ApplicationWindow::builder().default_width(w).default_height(h).resizable(false).build();
-    window.set_focus_visible(false);
+    let window = sized_window(w, h);
     let ui = build_ui(window.clone(), "slusalice", true, false);
     let base = g733::read_state(&mut Hidpp::new(FakeG733::new())).expect("fake G733 reads");
     *ui.g733.borrow_mut() = Some(Ok(base.clone()));
@@ -406,6 +405,15 @@ fn mouse_ui(live: LiveState, shown: Option<u32>) -> Rc<Ui> {
     mouse_ui_with(window, live, shown)
 }
 
+/// `mouse_ui_with` in a shown window of exactly this size, after its layout has come to rest.
+fn shown_mouse_ui(w: i32, h: i32, live: LiveState, shown: Option<u32>) -> (adw::ApplicationWindow, Rc<Ui>) {
+    let window = sized_window(w, h);
+    let ui = mouse_ui_with(window.clone(), live, shown);
+    window.present();
+    settle_layout(&window);
+    (window, ui)
+}
+
 fn label_text(w: &gtk::Widget) -> String {
     w.downcast_ref::<gtk::Label>().map(|l| l.text().to_string()).unwrap_or_default()
 }
@@ -491,7 +499,13 @@ fn colour_in_another_profile_names_both() {
     mouse_card::update_actions(&ui);
     assert!(ui.mouse.banner_visible(), "banner over the whole Miš tab");
     assert!(ui.mouse.banner_text().starts_with("Uređuješ profil 5, a miš koristi profil 4."));
-    assert_eq!(mouse_card::confirmation_body(&ui).as_deref(), Some("Miš koristi profil 4, a ovo se zapisuje u profil 5."));
+    assert_eq!(write_sheet(&ui).warning.as_deref(), Some("Miš koristi profil 4, a ovo se zapisuje u profil 5."));
+}
+
+/// What "Primijeni" would ask for now.
+fn write_sheet(ui: &Rc<Ui>) -> confirm::Sheet {
+    let used = ui.live.borrow().live().map(|l| l.profile);
+    confirm::write_sheet(ui.base.borrow().as_ref().unwrap(), ui.edited.borrow().as_ref().unwrap(), used)
 }
 
 /// The mouse cannot be read directly: say so, mark no level and no profile as in use.
@@ -557,11 +571,7 @@ fn dpi_controls_change_in_place() {
 /// The DPI value field is in the same place for an active and a non-active level,
 /// and a long list (e.g. DPI values) opens on the current value without showing anything first.
 fn dpi_value_stays_put_and_lists_open_on_the_value(w: i32) {
-    let window = adw::ApplicationWindow::builder().default_width(w).default_height(1000).resizable(false).build();
-    window.set_focus_visible(false);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 1, level: 1 }), Some(1));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(w, 1000, LiveState::Known(Live { profile: 1, level: 1 }), Some(1));
     let card = mouse_named(&ui, "dpi");
     let place = |ui: &Rc<Ui>| {
         let d = mouse_named(ui, "k-dpi-value");
@@ -599,27 +609,13 @@ fn dpi_value_stays_put_and_lists_open_on_the_value(w: i32) {
     assert!(popover.get_visible(), "{w} px: the list opened");
     assert_eq!(at_map.get(), 0.0, "{w} px: not shown before it is centred (it would be at the top)");
     assert_eq!(popover.opacity(), 1.0);
-    let lv = find_list(popover.upcast_ref()).unwrap();
+    let lv = widgets(popover.upcast_ref()).into_iter().find_map(|w| w.downcast::<gtk::ListView>().ok()).unwrap();
     let adj = lv.vadjustment().unwrap();
     let n = list.model().unwrap().n_items();
     let want = view::centred(list.selected(), n, adj.upper(), adj.page_size());
     assert!((adj.value() - want).abs() < 2.0, "{w} px: centred on 2400 ({} vs {want})", adj.value());
     popover.popdown();
     close_window(&window);
-}
-
-fn find_list(w: &gtk::Widget) -> Option<gtk::ListView> {
-    if let Some(l) = w.downcast_ref::<gtk::ListView>() {
-        return Some(l.clone());
-    }
-    let mut c = w.first_child();
-    while let Some(x) = c {
-        if let Some(f) = find_list(&x) {
-            return Some(f);
-        }
-        c = x.next_sibling();
-    }
-    None
 }
 
 // ---------------------------------------------------------------------------
@@ -668,11 +664,7 @@ fn profile_circles_mark_edited_and_used() {
 /// Dragging stops only on values the mouse offers; close dots stay apart (numbers do
 /// not overlap) and each one can still be picked.
 fn dpi_scale_offers_only_mouse_values() {
-    let window = adw::ApplicationWindow::builder().default_width(1265).default_height(1000).resizable(false).build();
-    window.set_focus_visible(false);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 1, level: 1 }), Some(1));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(1265, 1000, LiveState::Known(Live { profile: 1, level: 1 }), Some(1));
     let offered = g502_supported_dpi();
     let (_, xs, w) = mouse_card::dpi_scale(&ui).expect("DPI scale");
     assert!(w > 300.0, "scale has its real width ({w})");
@@ -791,7 +783,7 @@ fn blue_pixels(window: &adw::ApplicationWindow, w: &gtk::Widget) -> usize {
     let mut downloader = gdk::TextureDownloader::new(&texture);
     downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
     let (bytes, _) = downloader.download_bytes();
-    bytes.chunks_exact(4).filter(|p| p[0].abs_diff(0x61) < 8 && p[1].abs_diff(0xD6) < 8 && p[2] > 0xF7 && p[3] > 0xF7).count()
+    bytes.as_chunks::<4>().0.iter().filter(|p| p[0].abs_diff(0x61) < 8 && p[1].abs_diff(0xD6) < 8 && p[2] > 0xF7 && p[3] > 0xF7).count()
 }
 
 /// The equalizer's bars are drawn by the app, not by the theme: they must fade with the rest.
@@ -816,8 +808,7 @@ fn sticks_out(scroll: &gtk::ScrolledWindow) -> f64 {
 fn layout_follows_window_size() {
     let mut scales = Vec::new();
     for (w, h, wide) in [(1265, 691, true), (1265, 1392, true), (1010, 800, true), (999, 800, false), (400, 860, false)] {
-        let window = adw::ApplicationWindow::builder().default_width(w).default_height(h).resizable(false).build();
-        window.set_focus_visible(false);
+        let window = sized_window(w, h);
         let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
         *ui.g733.borrow_mut() = Some(Ok(fake_state()));
         headset_card::render(&ui);
@@ -1066,8 +1057,7 @@ fn mic_light_shows_muted_live_and_nothing(w: i32, h: i32) {
         assert!(b.width() >= 22.0 && b.width() <= 35.0, "{b:?}");
         assert!(b.y() + b.height() <= presets.compute_bounds(&window).unwrap().y(), "{w}x{h}: above the presets");
         let stage = view::find_named(ui.hs_page.upcast_ref(), "hs-stage").unwrap();
-        let mut tiles = Vec::new();
-        all_widgets(&stage, &mut tiles);
+        let tiles = widgets(&stage);
         for t in tiles.iter().filter(|t| t.has_css_class("hstile")) {
             assert!(t.compute_bounds(&window).unwrap().intersection(&b).is_none(), "{w}x{h}: over a tile");
         }
@@ -1463,13 +1453,15 @@ fn window_checks() {
     }
 }
 
-fn all_widgets(w: &gtk::Widget, out: &mut Vec<gtk::Widget>) {
-    out.push(w.clone());
+/// `w` and everything inside it.
+fn widgets(w: &gtk::Widget) -> Vec<gtk::Widget> {
+    let mut all = vec![w.clone()];
     let mut c = w.first_child();
     while let Some(x) = c {
-        all_widgets(&x, out);
+        all.extend(widgets(&x));
         c = x.next_sibling();
     }
+    all
 }
 
 fn dialog_named(d: &adw::Dialog, key: &str) -> Option<gtk::Widget> {
@@ -1478,14 +1470,12 @@ fn dialog_named(d: &adw::Dialog, key: &str) -> Option<gtk::Widget> {
 
 /// The number drawn in the small profile circle inside `w`.
 fn badge(w: &gtk::Widget) -> String {
-    let mut v = Vec::new();
-    all_widgets(w, &mut v);
+    let v = widgets(w);
     v.iter().find_map(|x| x.widget_name().strip_prefix("badge-").map(str::to_string)).unwrap_or_default()
 }
 
 fn has_icon(w: &gtk::Widget, name: &str) -> bool {
-    let mut v = Vec::new();
-    all_widgets(w, &mut v);
+    let v = widgets(w);
     v.iter().any(|x| x.widget_name() == format!("icon-{name}"))
 }
 
@@ -1505,11 +1495,7 @@ fn close_last() {
 /// The window of izgled/potvrda.png (left): profile circle → mouse, one row
 /// per change, colours as circles with their code in the tooltip, a cross and "Zapiši".
 fn confirm_window_follows_the_picture(w: i32, h: i32) {
-    let window = adw::ApplicationWindow::builder().default_width(w).default_height(h).resizable(false).build();
-    window.set_focus_visible(false);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(w, h, LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
         m.profiles[3].leds[0].color = (0xE0, 0x1B, 0x24);
         m.profiles[3].leds[1].color = (0xC0, 0x1C, 0x28);
@@ -1524,8 +1510,7 @@ fn confirm_window_follows_the_picture(w: i32, h: i32) {
     for (row, _) in &rows {
         assert!(row.is_ancestor(&d), "row is in the window");
     }
-    let mut all = Vec::new();
-    all_widgets(d.upcast_ref(), &mut all);
+    let all = widgets(d.upcast_ref());
     let tips: Vec<String> = all.iter().filter_map(|x| x.tooltip_text().map(|t| t.to_string())).collect();
     assert!(tips.contains(&"#FFDC00".to_string()) && tips.contains(&"#E01B24".to_string()), "colour codes in tooltips: {tips:?}");
     // Circle → mouse on top; no title, explanation or file path.
@@ -1566,11 +1551,7 @@ fn confirm_window_follows_the_picture(w: i32, h: i32) {
 /// Mixed changes in profile 1 while the mouse uses profile 4 (right of the
 /// picture): the orange profile warning, and under 6400 → 7000 that 6400 cannot come back.
 fn confirm_shows_warnings() {
-    let window = adw::ApplicationWindow::builder().default_width(1265).default_height(900).resizable(false).build();
-    window.set_focus_visible(false);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(0));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(1265, 900, LiveState::Known(Live { profile: 3, level: 1 }), Some(0));
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
         let p = &mut m.profiles[0];
         p.resolutions[3].dpi = Dpi::Single(7000);
@@ -1590,8 +1571,7 @@ fn confirm_shows_warnings() {
     assert!(warn.has_css_class("other"), "orange");
     assert_eq!(badge(&warn), "4", "the circle shows the profile in use");
     assert_eq!(tip(&warn), "Miš koristi profil 4, a ovo se zapisuje u profil 1.");
-    let mut all = Vec::new();
-    all_widgets(d.upcast_ref(), &mut all);
+    let all = widgets(d.upcast_ref());
     assert!(all.iter().any(|x| x.has_css_class("cprofile") && x.tooltip_text().is_some_and(|t| t == "Profil 1")), "the written profile is named");
     let lost = dialog_named(&d, "k-confirm-lost").expect("warning under the change");
     assert_eq!(page_text(&lost).trim(), "Nema povratka na 6400");
@@ -1618,11 +1598,7 @@ fn confirm_shows_warnings() {
 /// "Vrati prvu kopiju" uses the same window for the mouse and the headset: the
 /// device on top and "Vrati" with the hist icon.
 fn restore_uses_the_same_window() {
-    let window = adw::ApplicationWindow::builder().default_width(1265).default_height(860).resizable(false).build();
-    window.set_focus_visible(false);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(1265, 860, LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
     let copy = sample_g502();
     let mut now = copy.clone();
     now.profiles[3].resolutions[1].dpi = Dpi::Single(3000);
@@ -1664,11 +1640,7 @@ fn restore_uses_the_same_window() {
 /// With many changes only the list scrolls; the buttons and the profile warning stay
 /// visible, also in a 400 px window.
 fn long_list_scrolls_buttons_stay(w: i32, h: i32) {
-    let window = adw::ApplicationWindow::builder().default_width(w).default_height(h).resizable(false).build();
-    window.set_focus_visible(false);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(w, h, LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
         for pi in [1usize, 4] {
             let p = &mut m.profiles[pi];
@@ -1692,8 +1664,7 @@ fn long_list_scrolls_buttons_stay(w: i32, h: i32) {
         assert!(inside(&x, &window), "{w}x{h}: {key} visible");
     }
     // Two profiles: each has its own circle and list.
-    let mut all = Vec::new();
-    all_widgets(d.upcast_ref(), &mut all);
+    let all = widgets(d.upcast_ref());
     assert_eq!(all.iter().filter(|x| x.has_css_class("cgrid")).count(), 2);
     let tips: Vec<String> = all.iter().filter_map(|x| x.tooltip_text().map(|t| t.to_string())).collect();
     assert!(tips.iter().any(|t| t == "Profil 2") && tips.iter().any(|t| t == "Profil 5"), "{tips:?}");
@@ -1717,10 +1688,7 @@ fn long_list_scrolls_buttons_stay(w: i32, h: i32) {
 
 /// Two tiles in a row; three for more than four changes, when the window has room.
 fn confirm_tiles_in_a_row(w: i32, changes: usize, cols: usize) {
-    let window = sized_window(w, 1000);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(w, 1000, LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
         for b in 0..changes {
             m.profiles[3].buttons[3 + b].mapping = Mapping::Key(30 + b as u32);
@@ -1761,10 +1729,7 @@ fn long_shortcuts_stay_inside(w: i32, h: i32) {
     use lhub::keys::combo_macro;
     let (ctrl, shift, alt) = (29, 42, 56);
     for changes in [2, 5] {
-        let window = sized_window(w, h);
-        let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
-        window.present();
-        settle_layout(&window);
+        let (window, ui) = shown_mouse_ui(w, h, LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
         let pairs = [
             (combo_macro(&[ctrl, shift], 20), combo_macro(&[ctrl, shift], 63)),
             (combo_macro(&[ctrl, shift, alt], 111), combo_macro(&[ctrl, alt], 110)),
@@ -1779,8 +1744,7 @@ fn long_shortcuts_stay_inside(w: i32, h: i32) {
         let (d, rows) = confirm_view::last().unwrap();
         assert_eq!(rows.len(), changes);
         assert_fits(&d, &window, &rows);
-        let mut all = Vec::new();
-        all_widgets(d.upcast_ref(), &mut all);
+        let all = widgets(d.upcast_ref());
         let shortcuts: Vec<gtk::Label> = all.iter().filter_map(|x| x.downcast_ref::<gtk::Label>()).filter(|l| l.has_css_class("ctext")).cloned().collect();
         assert_eq!(shortcuts.len(), 2 * changes);
         for l in shortcuts {
@@ -1801,10 +1765,7 @@ fn long_shortcuts_stay_inside(w: i32, h: i32) {
 
 /// The confirmation for one button of profile 4 going from `old` to `new`.
 fn confirm_one_button(w: i32, h: i32, old: Mapping, new: Mapping) -> (adw::ApplicationWindow, adw::Dialog, Vec<(gtk::Box, String)>) {
-    let window = sized_window(w, h);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(w, h, LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
     ui.base.borrow_mut().as_mut().unwrap().profiles[3].buttons[3].mapping = old;
     ui.edited.borrow_mut().as_mut().unwrap().profiles[3].buttons[3].mapping = new;
     mouse_card::on_apply(&ui);
@@ -1819,8 +1780,7 @@ fn icon_beside_a_long_shortcut_keeps_its_box() {
     let shortcut = lhub::keys::combo_macro(&[29, 42], 20);
     for (old, new) in [(Mapping::None, shortcut.clone()), (shortcut.clone(), Mapping::None)] {
         let (window, d, _) = confirm_one_button(1265, 1000, old, new);
-        let mut all = Vec::new();
-        all_widgets(d.upcast_ref(), &mut all);
+        let all = widgets(d.upcast_ref());
         let icon = all.iter().find(|x| x.has_css_class("cval")).expect("one side is an icon");
         assert!(icon.width() <= 50, "the icon's box is {} px wide", icon.width());
         close_last();
@@ -1839,10 +1799,7 @@ fn two_middling_texts_stay_inside() {
 
 /// Five-digit values do not fit three tiles in a row: two then.
 fn wide_values_take_two_columns() {
-    let window = sized_window(1265, 1000);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(1265, 1000, LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
     ui.base.borrow_mut().as_mut().unwrap().profiles[3].resolutions[0].dpi = Dpi::Single(12000);
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
         m.profiles[3].resolutions[0].dpi = Dpi::Single(11500);
@@ -1866,10 +1823,7 @@ fn wide_values_take_two_columns() {
 /// The circle on top is the right one also after the window changes size under a scrolled list
 /// (the tiles move, the scroll position does not).
 fn top_circle_follows_a_resize() {
-    let window = sized_window(1265, 420);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(1265, 420, LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
         for pi in [1usize, 4] {
             for (key, b) in (30..).zip(&mut m.profiles[pi].buttons[3..9]) {
@@ -1884,8 +1838,7 @@ fn top_circle_follows_a_resize() {
     let adj = scroll.vadjustment();
     let top = dialog_named(&d, "k-confirm-profile").unwrap().downcast::<gtk::Stack>().unwrap();
     let shown = || top.visible_child().and_then(|c| c.tooltip_text()).unwrap_or_default();
-    let mut all = Vec::new();
-    all_widgets(d.upcast_ref(), &mut all);
+    let all = widgets(d.upcast_ref());
     let second = all.iter().find(|x| x.has_css_class("cgroup")).unwrap().clone();
     let mark_y = || f64::from(second.compute_bounds(&second.parent().unwrap()).unwrap().y());
     let resize = |w: i32| {
@@ -1913,10 +1866,7 @@ fn top_circle_follows_a_resize() {
 
 /// The mouse cannot say which profile it uses: the page and the confirmation write that.
 fn unknown_profile_is_said() {
-    let window = sized_window(1265, 1000);
-    let ui = mouse_ui_with(window.clone(), LiveState::Unknown("nema odgovora".into()), Some(1));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(1265, 1000, LiveState::Unknown("nema odgovora".into()), Some(1));
     let page = mouse_named(&ui, "k-uses");
     assert!(page_text(&page).contains("Profil miša nije poznat") && page.has_css_class("other"), "{}", page_text(&page));
     assert_eq!(badge(&page), "?");
@@ -1936,11 +1886,7 @@ fn unknown_profile_is_said() {
 /// Profile 4, level 2 (2950, not on libratbag's list) is marked, cannot be
 /// dragged, typed or switched off until "Otključaj" in its row; after that it can.
 fn special_value_is_locked_until_unlocked() {
-    let window = adw::ApplicationWindow::builder().default_width(1265).default_height(1000).resizable(false).build();
-    window.set_focus_visible(false);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 1, level: 1 }), Some(3));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(1265, 1000, LiveState::Known(Live { profile: 1, level: 1 }), Some(3));
     ui.open_level.set(Some(1));
     mouse_card::refresh(&ui);
     settle(150);
@@ -1977,8 +1923,8 @@ fn special_value_is_locked_until_unlocked() {
     mouse_card::press_and_drag_dpi(&ui, x, x + 40.0);
     let v = dot(&ui, 1).unwrap().0;
     assert_ne!(v, 2950, "unlocked dot moves");
-    let lines: Vec<String> = edit::change_list(ui.base.borrow().as_ref().unwrap(), ui.edited.borrow().as_ref().unwrap()).iter().map(|c| c.text()).collect();
-    assert!(lines.iter().any(|l| l.contains(&format!("2950 → {v}. Vrijednost 2950 se poslije ne može vratiti."))), "{lines:?}");
+    let lines = write_sheet(&ui).sentences();
+    assert!(lines.contains(&format!("Razina 2: iz 2950 DPI u {v} DPI. Nema povratka na 2950")), "{lines:?}");
     // Discard: locked again.
     mouse_card::on_discard(&ui);
     settle(50);
@@ -2154,10 +2100,7 @@ fn second_start_opens_the_asked_tab() {
 /// While ratbagd holds values that did not reach the mouse, the page says so and nothing can be
 /// confirmed; after the mouse is read again, the message goes.
 fn unwritten_values_are_said_and_stop_writing() {
-    let window = sized_window(1265, 1000);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(1265, 1000, LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
     let mut m = sample_g502();
     m.unwritten = vec![1];
     mouse_card::set_mouse_status(&ui, MouseStatus::Ready(m), true);
@@ -2205,10 +2148,7 @@ fn place(ui: &Rc<Ui>, key: &str) -> (i32, i32, i32, i32) {
 /// The warning about another profile comes and goes without moving anything.
 fn profile_warning_moves_nothing() {
     for w in [1265, 400] {
-        let window = sized_window(w, 860);
-        let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
-        window.present();
-        settle_layout(&window);
+        let (window, ui) = shown_mouse_ui(w, 860, LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
         assert!(!ui.mouse.banner_visible());
         let keys = ["k-prof-0", "k-prof-4", "k-btn-0", "k-btn-6"];
         let before = keys.map(|k| place(&ui, k));
@@ -2225,10 +2165,7 @@ fn profile_warning_moves_nothing() {
 /// coming moves nothing.
 fn apply_buttons_keep_their_place() {
     for w in [1265, 400] {
-        let window = sized_window(w, 1000);
-        let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
-        window.present();
-        settle_layout(&window);
+        let (window, ui) = shown_mouse_ui(w, 1000, LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
         let keys = ["k-prof-0", "k-btn-0", "k-btn-6", "k-led-zone-0", "k-actions-slot"];
         let before = keys.map(|k| place(&ui, k));
         ui.edited.borrow_mut().as_mut().unwrap().profiles[3].report_rate = Some(500);
@@ -2282,10 +2219,7 @@ fn picked_zone_opens_the_colour_picker() {
 /// The open confirmation follows the window: made lower, the list scrolls and the buttons stay
 /// inside; made higher again, it is as before, without an empty gap.
 fn confirm_follows_window_size() {
-    let window = sized_window(1265, 1000);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(1265, 1000, LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
         for pi in [1usize, 3] {
             m.profiles[pi].report_rate = Some(500);
@@ -2685,10 +2619,7 @@ fn restore_says_why_it_cannot() -> Result<(), String> {
 
 /// F5 under an open confirmation does not start a read, whose end would free a later write.
 fn reading_again_waits_for_an_open_dialog() -> Result<(), String> {
-    let window = sized_window(1265, 1000);
-    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
-    window.present();
-    settle_layout(&window);
+    let (window, ui) = shown_mouse_ui(1265, 1000, LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
     ui.edited.borrow_mut().as_mut().unwrap().profiles[1].report_rate = Some(500);
     mouse_card::on_apply(&ui);
     settle_layout(&window);

@@ -6,29 +6,10 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use lhub::g733::Charge;
-use lhub::headset::{self, Battery, Headset, HeadsetStatus};
+use lhub::headset::{self, Battery, HeadsetStatus};
 use lhub::watch::{self, Notice, Watcher};
 
-use common::new_temp_dir;
-
-fn status(battery: Battery) -> HeadsetStatus {
-    HeadsetStatus::Ready(Headset {
-        capabilities: vec!["battery".into()],
-        battery,
-    })
-}
-
-fn level(percent: u8) -> HeadsetStatus {
-    status(Battery::Level { percent, charging: false })
-}
-
-fn charging(percent: u8) -> HeadsetStatus {
-    status(Battery::Level { percent, charging: true })
-}
-
-fn off() -> HeadsetStatus {
-    status(Battery::Unavailable("BATTERY_UNAVAILABLE".into()))
-}
+use common::{charging, level, new_temp_dir, off, status};
 
 /// What the headset itself says in the same round: charging, unless it is full.
 fn power(s: &HeadsetStatus) -> Option<Charge> {
@@ -43,17 +24,8 @@ fn power(s: &HeadsetStatus) -> Option<Charge> {
 
 /// Feeds the statuses one by one and returns every notice that was sent.
 fn notices(name: &str, statuses: &[HeadsetStatus]) -> Vec<Notice> {
-    let d = new_temp_dir(name);
-    let mut w = Watcher::new(d.join(watch::FILE));
-    let mut sent = vec![];
-    for s in statuses {
-        w.tick(s, power(s), 1, &mut |n| {
-            sent.push(*n);
-            Ok(())
-        })
-        .unwrap();
-    }
-    sent
+    let rounds: Vec<_> = statuses.iter().map(|s| (s.clone(), power(s))).collect();
+    notices_with(name, &rounds)
 }
 
 #[test]

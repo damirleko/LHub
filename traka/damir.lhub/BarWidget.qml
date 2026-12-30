@@ -68,7 +68,7 @@ BarWidget {
     text: root.barLabel()
     foreground: root.levelColor
     tooltipText: "G733: " + root.percentText
-    onPressed: function(mouseButton) { root.popupOpen = !root.popupOpen }
+    onPressed: root.popupOpen = !root.popupOpen
   }
 
   PopupCard {

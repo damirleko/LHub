@@ -88,7 +88,6 @@ pub fn icon(name: &str, size: i32) -> gtk::DrawingArea {
     d.set_halign(gtk::Align::Center);
     d.set_valign(gtk::Align::Center);
     d.set_can_target(false);
-    d.add_css_class("icon");
     d.set_widget_name(&format!("icon-{name}"));
     set_icon(&d, name);
     d
@@ -107,7 +106,7 @@ pub fn set_icon(d: &gtk::DrawingArea, name: &str) {
             (c.blue() * 255.0) as u8
         );
         let mut cache = cache.borrow_mut();
-        if cache.as_ref().map(|(k, _)| k != &col).unwrap_or(true) {
+        if cache.as_ref().is_none_or(|(k, _)| k != &col) {
             *cache = Svg::new(&src.replace("currentColor", &col)).map(|s| (col.clone(), s));
         }
         if let Some((_, s)) = cache.as_ref() {

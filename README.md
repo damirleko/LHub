@@ -11,6 +11,9 @@ in place of G HUB. Written in Rust, made for Omarchy (Arch, Hyprland). The inter
   when the headset is switched on, and feeds a battery widget for the Omarchy bar
   (`traka/damir.lhub`). It also sends a card when the G733 microphone button is pressed. The
   headset does not report its mute state, so presses are counted since it was switched on.
+- **Microphone light:** in the wide window the drawn microphone has a sign under it, red when the
+  G733 microphone is muted and green when it is live (heard from the microphone itself, only while
+  the page is seen; nothing is stored).
 - **Clean microphone:** removes keyboard and fan noise from the G733 microphone through PipeWire.
 - Mouse changes are written only after "Primijeni". A first copy of the settings is saved before
   the first write and can be restored.
@@ -73,8 +76,9 @@ file keeps its name too: both predate the rename to LHub, and moving the folder 
 tools/testovi.sh
 ```
 
-This runs every test side by side, the window checks on invisible displays (needs `sway`), and fails
-if any of them did not run. The tests use fake devices. With `cargo test --locked` alone the window
+This runs every test side by side, the window checks on invisible displays and the bar widget's
+tests (`traka/test`), and fails if any of them did not run. It needs `sway`, `dbus-daemon`,
+`python3` and Qt's `qmltestrunner` (`qt6-declarative`). The tests use fake devices. With `cargo test --locked` alone the window
 checks open real windows, and without a display they are skipped but still reported as `ok`.
 `real_mouse_read` is ignored by default; it only reads the connected mouse.
 

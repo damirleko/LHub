@@ -15,7 +15,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -31,10 +30,10 @@ use lhub::labels;
 use lhub::mic::{self, MicPaths, MicStatus};
 
 use crate::svg::{self, set_tip};
-use crate::view;
+use crate::view::{self, clear, set_class, text_label, BLUE, FONT};
 use lhub::confirm;
 use crate::confirm_view;
-use crate::{clear, text_label, Ui};
+use crate::Ui;
 
 const AUTO_OFF_CHOICES: [u8; 5] = [5, 15, 30, 60, 0];
 const EFFECT_ORDER: [u16; 4] = [EFFECT_OFF, EFFECT_STATIC, EFFECT_BREATHE, EFFECT_CYCLE];
@@ -204,8 +203,7 @@ fn page_seen(ui: &Ui) -> bool {
             .window
             .surface()
             .and_downcast::<gdk::Toplevel>()
-            .map(|t| !t.state().intersects(gdk::ToplevelState::MINIMIZED | gdk::ToplevelState::SUSPENDED))
-            .unwrap_or(true);
+            .is_none_or(|t| !t.state().intersects(gdk::ToplevelState::MINIMIZED | gdk::ToplevelState::SUSPENDED));
     page && seen
 }
 
@@ -312,8 +310,8 @@ fn mic_light_on_stage(ui: &Rc<Ui>, drawing: &Rc<svg::Drawing>, area: &gtk::Drawi
         let name = if muted { "micoff" } else { "mic" };
         svg::set_icon(&icon, name);
         icon.set_widget_name(&format!("icon-{name}"));
-        sign.remove_css_class(if muted { "live" } else { "muted" });
-        sign.add_css_class(if muted { "muted" } else { "live" });
+        set_class(&sign, "muted", muted);
+        set_class(&sign, "live", !muted);
         set_tip(&sign, if muted { "Mikrofon je ugašen" } else { "Mikrofon je uključen" });
     });
     show();
@@ -368,7 +366,7 @@ pub fn poll_with(ui: &Rc<Ui>, reader: Reader) -> bool {
     true
 }
 
-/// Reads battery (headsetcontrol) and the G733 state (HID++, read functions only).
+/// Reads the microphone and the headset (`read_now`) in the background, then shows them.
 pub fn reload(ui: &Rc<Ui>) {
     mic_run(ui, MicOp::Read);
     if ui.headset_busy.replace(true) {
@@ -612,7 +610,7 @@ fn remember_read(ui: &Ui) {
 /// Busy state without rebuilding anything (so focus is not lost while a write runs).
 fn update_busy(ui: &Rc<Ui>) {
     let busy = ui.headset_busy.get();
-    let first_copy = ui.backup_dir.as_ref().map(|d| g733::first_copy_path(d).exists()).unwrap_or(false);
+    let first_copy = ui.backup_dir.as_ref().is_some_and(|d| g733::first_copy_path(d).exists());
     ui.hs_restore.set_sensitive(!busy && first_copy && matches!(*ui.g733.borrow(), Some(Ok(_))));
 }
 
@@ -647,7 +645,6 @@ pub fn lights_written(ui: &Rc<Ui>, changes: &[Change], outs: &[Outcome]) {
 }
 
 fn render_cards(ui: &Rc<Ui>) {
-    update_busy(ui);
     let body = &ui.hs_body;
     clear(body);
     // A slider held until now is gone and will not tell when it is let go.
@@ -683,7 +680,6 @@ fn render_cards(ui: &Rc<Ui>) {
     battery.set_halign(gtk::Align::End);
     battery.append(&svg::icon("bat", 24));
     let bat_l = gtk::Label::new(None);
-    bat_l.add_css_class("batnum");
     battery.append(&bat_l);
     let show_battery = {
         let (b, l) = (battery.clone(), bat_l.clone());
@@ -942,8 +938,7 @@ fn build_stage(
         if grey {
             return;
         }
-        cr.set_source_rgba(0.945, 0.945, 0.925, 0.42);
-        cr.set_line_width(1.2);
+        view::leader_style(cr);
         let mut ends = Vec::new();
         for (right, i, a) in &lines {
             let (ax, ay) = (ox + a.0 * s, oy + a.1 * s);
@@ -961,11 +956,7 @@ fn build_stage(
             let _ = cr.stroke();
             ends.push((ax, ay));
         }
-        for (x, y) in ends {
-            cr.arc(x, y, 4.0, 0.0, 2.0 * PI);
-            cr.set_source_rgb(0.945, 0.945, 0.925);
-            let _ = cr.fill();
-        }
+        view::leader_dots(cr, &ends);
     });
     o
 }
@@ -1104,23 +1095,11 @@ pub fn is_dragging() -> bool {
     DRAGGING.with(|d| d.get())
 }
 
-fn set_on(b: &impl IsA<gtk::Widget>, on: bool) {
-    if on {
-        b.add_css_class("on");
-    } else {
-        b.remove_css_class("on");
-    }
-}
-
 fn set_value_quietly(sc: &gtk::Scale, v: f64) {
     // Nothing moves under the pointer; the write or the check after letting go shows the rest.
     if !DRAGGING.with(|d| d.get()) && (sc.value() - v).abs() > 0.01 {
         sc.set_value(v);
     }
-}
-
-fn db_text(v: i8) -> String {
-    if v > 0 { format!("+{v}") } else { v.to_string() }
 }
 
 /// Sends `changes` unless the headset already has them.
@@ -1167,7 +1146,6 @@ fn light_tile(ui: &Rc<Ui>, s: &G733State, z: &g733::Zone, up: &mut Vec<Updater>)
                 b
             }
         };
-        b.add_css_class("eff");
         view::key(&b, &format!("hs-effect-{zi}-{e}"));
         let u = ui.clone();
         b.connect_clicked(move |_| {
@@ -1216,7 +1194,7 @@ fn light_tile(ui: &Rc<Ui>, s: &G733State, z: &g733::Zone, up: &mut Vec<Updater>)
             },
         );
         for (e, b) in &buttons {
-            set_on(b, l.effect == *e);
+            set_class(b, "on", l.effect == *e);
         }
         br.set_visible(l.brightness().is_some());
         let b = l.brightness().unwrap_or(0) as f64;
@@ -1254,7 +1232,7 @@ fn timer_tile(ui: &Rc<Ui>, s: &G733State, up: &mut Vec<Updater>) -> Option<gtk::
         b.add_css_class("tchip");
         b.set_hexpand(true);
         set_tip(&b, &if m == 0 { "Gašenje: nikad (∞)".to_string() } else { format!("Gašenje nakon {m} min") });
-        set_on(&b, m == cur);
+        set_class(&b, "on", m == cur);
         view::key(&b, &format!("autooff-{m}"));
         let u = ui.clone();
         b.connect_clicked(move |_| {
@@ -1272,7 +1250,7 @@ fn timer_tile(ui: &Rc<Ui>, s: &G733State, up: &mut Vec<Updater>) -> Option<gtk::
     t.append(&row);
     up.push(Box::new(move |_, s| {
         for (b, m) in &chips {
-            set_on(b, s.auto_off == Some(*m));
+            set_class(b, "on", s.auto_off == Some(*m));
         }
     }));
     Some(t)
@@ -1335,14 +1313,7 @@ pub type MicIo = fn(MicOp) -> (Result<(), String>, MicStatus);
 #[cfg_attr(test, allow(dead_code))]
 fn system_mic(op: MicOp) -> (Result<(), String>, MicStatus) {
     let Some(paths) = MicPaths::system() else {
-        let none = MicStatus {
-            on: false,
-            present: false,
-            problem: None,
-            threshold: mic::DEFAULT_THRESHOLD,
-            available: false,
-        };
-        return (Err("HOME nije postavljen.".into()), none);
+        return (Err("HOME nije postavljen.".into()), MicStatus::off(false));
     };
     let runner = SystemRunner::default();
     let done = match op {
@@ -1653,10 +1624,10 @@ fn presets_row(ui: &Rc<Ui>, s: &G733State, up: &mut Vec<Updater>) -> (gtk::Box, 
             let Some(gains) = &s.eq else { return };
             let matched = g733::matching_preset(gains, &eqi);
             for (i, b) in chips.iter().enumerate() {
-                set_on(b, matched == Some(i));
+                set_class(b, "on", matched == Some(i));
             }
             let mine = dir.as_ref().and_then(|d| g733::load_my_eq(d)).filter(|g| g.len() == gains.len());
-            set_on(&my, matched.is_none() && mine.as_ref() == Some(gains));
+            set_class(&my, "on", matched.is_none() && mine.as_ref() == Some(gains));
             my.set_sensitive(mine.is_some());
             set_tip(&my, if mine.is_some() { "Moj" } else { "Moj: pomakni klizače pa se tvoja krivulja sprema ovdje" });
         };
@@ -1766,11 +1737,7 @@ fn eq_card(ui: &Rc<Ui>, s: &G733State, up: &mut Vec<Updater>) -> gtk::Box {
 
 /// A knob away from 0 dB is blue (as in the picture).
 fn set_on_nz(sc: &gtk::Scale) {
-    if sc.value().round() != 0.0 {
-        sc.add_css_class("nz");
-    } else {
-        sc.remove_css_class("nz");
-    }
+    set_class(sc, "nz", sc.value().round() != 0.0);
 }
 
 /// A vertical EQ slider whose blue part goes from 0 up or down to the knob, with its value in
@@ -1798,17 +1765,17 @@ fn zero_bar(sc: &gtk::Scale, min: f64, max: f64) -> gtk::Overlay {
         if b - a >= 0.5 {
             // Off: as faint as the theme makes the other sliders' blue part (0.35 at half opacity).
             let alpha = if sc.is_sensitive() { 1.0 } else { 0.175 };
-            cr.set_source_rgba(0x61 as f64 / 255.0, 0xD6 as f64 / 255.0, 1.0, alpha);
+            cr.set_source_rgba(BLUE.0, BLUE.1, BLUE.2, alpha);
             cr.rectangle(g.x - 3.0, a, 6.0, b - a);
             let _ = cr.fill();
         }
         if h2.get() || sc.has_focus() {
-            let t = format!("{} dB", db_text(sc.value().round() as i8));
-            cr.select_font_face("MonaspiceNe Nerd Font", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+            let t = format!("{} dB", g733::db_text(sc.value().round() as i8));
+            cr.select_font_face(FONT, cairo::FontSlant::Normal, cairo::FontWeight::Bold);
             cr.set_font_size(12.0);
             let w = cr.text_extents(&t).map(|e| e.x_advance()).unwrap_or(0.0);
             cr.move_to(g.x - w / 2.0, g.yv - half - 7.0);
-            cr.set_source_rgb(0x61 as f64 / 255.0, 0xD6 as f64 / 255.0, 1.0);
+            cr.set_source_rgb(BLUE.0, BLUE.1, BLUE.2);
             let _ = cr.show_text(&t);
         }
     });
@@ -1832,31 +1799,17 @@ fn zero_bar(sc: &gtk::Scale, min: f64, max: f64) -> gtk::Overlay {
     o
 }
 
-fn find_css(w: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-    if w.css_name() == name {
-        return Some(w.clone());
-    }
-    let mut c = w.first_child();
-    while let Some(x) = c {
-        if let Some(f) = find_css(&x, name) {
-            return Some(f);
-        }
-        c = x.next_sibling();
-    }
-    None
-}
-
 /// Where 0 dB and the knob are, in `target` coordinates.
-pub struct ZeroGeometry {
+struct ZeroGeometry {
     pub y0: f64,
     pub yv: f64,
     pub x: f64,
     pub knob: f64,
 }
 
-pub fn zero_geometry(sc: &gtk::Scale, target: &gtk::Widget, min: f64, max: f64) -> Option<ZeroGeometry> {
-    let trough = find_css(sc.upcast_ref(), "trough")?;
-    let slider = find_css(&trough, "slider")?;
+fn zero_geometry(sc: &gtk::Scale, target: &gtk::Widget, min: f64, max: f64) -> Option<ZeroGeometry> {
+    let trough = view::find(sc.upcast_ref(), &|w| w.css_name() == "trough")?;
+    let slider = view::find(&trough, &|w| w.css_name() == "slider")?;
     let tb = trough.compute_bounds(target)?;
     let sb = slider.compute_bounds(target)?;
     let knob = sb.height() as f64;
@@ -1909,17 +1862,7 @@ pub fn look() -> (bool, bool) {
 fn set_result(ui: &Rc<Ui>, lines: &[(String, &'static str)]) {
     ONLY_OFF.with(|o| o.set(false));
     RESULT.with(|r| *r.borrow_mut() = lines.to_vec());
-    clear(&ui.hs_result);
-    if lines.is_empty() {
-        ui.hs_result.set_visible(false);
-        return;
-    }
-    ui.hs_result.add_css_class("card");
-    for (t, c) in lines {
-        // Not selectable: a message must never take the keyboard focus.
-        ui.hs_result.append(&text_label(t, &[c, "small"]));
-    }
-    let close = svg::icon_button("x", 18, "Zatvori poruku");
+    let Some(close) = view::message_lines(&ui.hs_result, lines) else { return };
     close.set_halign(gtk::Align::Start);
     let u = ui.clone();
     close.connect_clicked(move |_| {
@@ -1927,7 +1870,6 @@ fn set_result(ui: &Rc<Ui>, lines: &[(String, &'static str)]) {
         set_result(&u, &[]);
     });
     ui.hs_result.append(&close);
-    ui.hs_result.set_visible(true);
 }
 
 /// Success: one line that disappears after 4 s. Errors stay until "Zatvori poruku".

@@ -2,7 +2,7 @@
 
 use std::sync::RwLock;
 
-use crate::mouse::{LedMode, MacroEvent, Mapping};
+use crate::mouse::{LedMode, MacroEvent, Mapping, SPECIAL_BASE};
 
 /// Physical name of a G502 HERO button by ratbagd index.
 /// Estimated from the factory default mapping; not confirmed by pressing each button.
@@ -22,9 +22,6 @@ pub fn g502_button_name(index: u32) -> String {
         n => format!("Tipka {}", n + 1),
     }
 }
-
-/// ratbag special actions are encoded as (1 << 30) + n.
-const SPECIAL_BASE: u32 = 1 << 30;
 
 pub fn special_name(code: u32) -> String {
     let n = code.wrapping_sub(SPECIAL_BASE);
@@ -196,11 +193,11 @@ pub fn led_mode_text(m: LedMode) -> String {
     }
 }
 
-/// G502 HERO LED names by index: zone 1 (index 0) is the "G" logo, zone 2 (index 1) the DPI
-/// dashes (confirmed by the person on the real mouse, 2026-12-29).
 /// After "Vrati prvu kopiju" when some values could not come back (never "everything is back").
 pub const MOUSE_RESTORED_EXCEPT: &str = "Nije sve vraćeno";
 
+/// G502 HERO LED names by index: zone 1 (index 0) is the "G" logo, zone 2 (index 1) the DPI
+/// dashes (confirmed by the person on the real mouse, 2026-12-29).
 pub fn g502_led_name(index: u32) -> String {
     match index {
         0 => "Logo".into(),
@@ -219,7 +216,7 @@ pub fn profile_title(index: u32) -> String {
 }
 
 /// Croatian plural of "promjena" for a count (1 promjena, 2–4 promjene, 5+ promjena).
-pub fn changes_word(n: usize) -> &'static str {
+fn changes_word(n: usize) -> &'static str {
     let (d, h) = (n % 10, n % 100);
     if (2..=4).contains(&d) && !(12..=14).contains(&h) {
         "promjene"
@@ -235,11 +232,6 @@ pub fn changes_word_acc(n: usize) -> &'static str {
     } else {
         changes_word(n)
     }
-}
-
-/// Heading of the mouse confirmation dialog, e.g. "Zapisati 1 promjenu na miš?".
-pub fn write_question(n: usize) -> String {
-    format!("Zapisati {n} {} na miš?", changes_word_acc(n))
 }
 
 /// One-line success message after a mouse write or after "Vrati prvu kopiju".
@@ -282,11 +274,7 @@ pub fn headset_success(restoring: bool, done: &[String], first_copy_created: boo
     t
 }
 
-/// Note under the "Tipke" card when a button sends a keyboard key or combination.
-/// The card always keeps room for it, so it never moves the layout.
-pub const KEY_NOTE: &str = "Tipkovnica se šalje kao kratki makro (Piper 1076). Nakon zapisivanja isprobaj tipku.";
-
-/// Whether the note above applies to these buttons.
+/// Whether one of these buttons sends a keyboard key or combination (its tooltip says how).
 pub fn needs_key_note(buttons: &[crate::mouse::Button]) -> bool {
     buttons.iter().any(|b| match &b.mapping {
         Mapping::Key(_) => true,
