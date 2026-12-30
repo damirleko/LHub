@@ -258,6 +258,7 @@ impl MouseView {
         inner.append(&svg::icon("mouse", 22));
         inner.append(&gtk::Label::new(Some("→")));
         let switch_badge = view::badge(28);
+        switch_badge.add_css_class("onblue");
         inner.append(&switch_badge);
         switch.set_child(Some(&inner));
         for c in ["chip", "on", "switch"] {
