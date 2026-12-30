@@ -11,10 +11,10 @@ command -v sway >/dev/null || { echo "Nema programa sway, pa nema ni nevidljivog
 
 dir="$(mktemp -d /tmp/lhub-testovi.XXXXXX)"
 cleanup() {
-  # Only what this script started: tests and displays still running.
-  local pids
-  pids="$(jobs -pr)"
-  if [ -n "$pids" ]; then kill $pids 2>/dev/null || true; fi
+  # Only what this script started: tests and displays still running, each with what it started itself
+  # (setsid below gives each a process group of its own).
+  local pid
+  for pid in $(jobs -pr); do kill -- "-$pid" 2>/dev/null || true; done
   wait 2>/dev/null || true
   rm -rf "$dir"
 }
@@ -35,7 +35,7 @@ window_tests="$(awk '$1 == "bin" { print $3 }' "$dir/binaries")"
 printf 'xwayland disable\noutput HEADLESS-1 resolution 1920x1080\n' >"$dir/sway.conf"
 for i in $(seq "$parts"); do
   mkdir -m 700 "$dir/$i"
-  env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+  setsid env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
     XDG_RUNTIME_DIR="$dir/$i" sway -c "$dir/sway.conf" >"$dir/$i/sway.log" 2>&1 &
 done
 
@@ -46,7 +46,7 @@ start() {
   local name="$1" runtime="$2"
   shift 2
   mkdir -p -m 700 "$runtime"
-  env -u DISPLAY -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$runtime" "$@" >"$dir/$name.log" 2>&1 &
+  setsid env -u DISPLAY -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$runtime" "$@" >"$dir/$name.log" 2>&1 &
   names+=("$name")
   pids+=("$!")
 }

@@ -73,8 +73,8 @@ tools/testovi.sh
 ```
 
 This runs every test side by side, the window checks on invisible displays (needs `sway`), and fails
-if any of them did not run. The tests use fake devices. With `cargo test --locked` alone the window checks open real
-windows, and without a display they are skipped but still reported as `ok`.
+if any of them did not run. The tests use fake devices. With `cargo test --locked` alone the window
+checks open real windows, and without a display they are skipped but still reported as `ok`.
 `real_mouse_read` is ignored by default; it only reads the connected mouse.
 
 ## Limits
