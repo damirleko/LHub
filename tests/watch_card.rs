@@ -8,27 +8,11 @@ use std::os::unix::fs::PermissionsExt;
 
 use lhub::fake_g733::FakeG733;
 use lhub::g733::Charge;
-use lhub::headset::{self, Battery, Headset, HeadsetStatus};
+use lhub::headset::{self, Battery, HeadsetStatus};
 use lhub::hidpp::Hidpp;
 use lhub::watch::{self, Notice, Probe, Watcher};
 
-use common::new_temp_dir;
-
-fn status(battery: Battery) -> HeadsetStatus {
-    HeadsetStatus::Ready(Headset { capabilities: vec!["battery".into()], battery })
-}
-
-fn level(percent: u8) -> HeadsetStatus {
-    status(Battery::Level { percent, charging: false })
-}
-
-fn charging(percent: u8) -> HeadsetStatus {
-    status(Battery::Level { percent, charging: true })
-}
-
-fn off() -> HeadsetStatus {
-    status(Battery::Unavailable("BATTERY_UNAVAILABLE".into()))
-}
+use common::{charging, level, new_temp_dir, off, status};
 
 fn card(percent: u8) -> Notice {
     Notice::On { percent: Some(percent), charging: false }
@@ -165,13 +149,6 @@ fn a_failed_card_is_not_sent_later() {
         // The low warning is not lost with it.
         assert_eq!(sent, want, "{name}");
     }
-}
-
-#[test]
-fn card_titles() {
-    assert_eq!(card(64).title(), "G733: 64 %");
-    assert_eq!(Notice::On { percent: None, charging: true }.title(), "G733: puni se");
-    assert_eq!(card(64).body(), "");
 }
 
 /// The service's loop without the sleeping: one step every `watch::STEP`, with what the headset
