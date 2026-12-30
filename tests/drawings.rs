@@ -75,7 +75,7 @@ fn headset_lower_leds_take_zone_0_and_upper_zone_1() {
     // The G on the cup has no light: it is never recoloured.
     assert_eq!(group(&svg, "oznaka-g"), group(art::HEADSET_SVG, "oznaka-g"));
     assert!(!has_glow(&svg, "oznaka-g"));
-    // Black = off, only that segment; switched off = both off.
+    // Black = off, only that zone; switched off = both off.
     let mut black = s.clone();
     black.lights[0].1 = black.lights[0].1.with_color((0, 0, 0));
     let svg = art::headset_svg(Some(&black));
@@ -86,6 +86,55 @@ fn headset_lower_leds_take_zone_0_and_upper_zone_1() {
     for id in ["zona-gornje", "zona-donje"] {
         assert!(group(&svg, id).contains(&format!("stroke=\"{}\"", art::ZONE_OFF)), "{id}");
         assert!(!has_glow(&svg, id), "{id}");
+    }
+}
+
+/// One unbroken light line per earcup: both zones draw it whole, from top to bottom, and the
+/// upper one lies over the lower one, fading out downwards. A zone that is off keeps its line
+/// (grey) and loses only its own glow.
+#[test]
+fn headset_strip_is_one_line_per_earcup() {
+    const LEFT: &str = "M174 965L238 1368";
+    const RIGHT: &str = "M944 1110C902 1112 886 1130 872 1165L766 1480";
+    // A zone's markup: from its group to the next named group.
+    fn zone<'a>(svg: &'a str, id: &str) -> &'a str {
+        let tail = &svg[svg.find(&format!("<g id=\"{id}\"")).expect("group exists")..];
+        &tail[..tail[1..].find("<g id=").map(|e| e + 1).unwrap_or(tail.len())]
+    }
+    fn lines(part: &str) -> Vec<&str> {
+        part.split(" d=\"").skip(1).map(|p| &p[..p.find('"').unwrap()]).collect()
+    }
+
+    let mut s = g733::read_state(&mut Hidpp::new(FakeG733::new())).unwrap();
+    for (zone, light) in &mut s.lights {
+        *light = light.with_color(if *zone == 0 { (0, 0, 255) } else { (255, 0, 0) });
+    }
+    let lit = art::headset_svg(Some(&s));
+    for (id, colour) in [("zona-gornje", "#FF0000"), ("zona-donje", "#0000FF")] {
+        // Glow and line, on the left and on the right cup: no shorter pieces.
+        assert_eq!(lines(zone(&lit, id)), [LEFT, RIGHT, LEFT, RIGHT], "{id}");
+        assert!(group(&lit, id).contains(&format!("stroke=\"{colour}\"")), "{id}");
+        assert!(has_glow(&lit, id), "{id}");
+    }
+    // The upper line lies over the lower one and fades out; the lower one is hidden at the very
+    // top, or its colour would show around the edges of a grey upper end.
+    assert!(lit.find("<g id=\"zona-donje\"") < lit.find("<g id=\"zona-gornje\""));
+    assert!(zone(&lit, "zona-gornje").contains("<g mask=\"url(#hmu)\""));
+    assert!(zone(&lit, "zona-donje").contains("<g mask=\"url(#hme)\""));
+
+    for (off, other) in [(1, "zona-donje"), (0, "zona-gornje")] {
+        let id = if off == 1 { "zona-gornje" } else { "zona-donje" };
+        let mut one = s.clone();
+        for (zone, light) in &mut one.lights {
+            if *zone == off {
+                *light = light.with_color((0, 0, 0));
+            }
+        }
+        let svg = art::headset_svg(Some(&one));
+        assert_eq!(lines(zone(&svg, id)), [LEFT, RIGHT], "{id} off: the line stays, its glow goes");
+        assert!(group(&svg, id).contains(art::ZONE_OFF), "{id}");
+        assert!(!has_glow(&svg, id), "{id}");
+        assert_eq!(zone(&svg, other).trim_end(), zone(&lit, other).trim_end(), "{other} unchanged");
     }
 }
 
