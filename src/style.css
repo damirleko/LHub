@@ -384,10 +384,10 @@ window.dialog scale highlight, window.dialog check:checked { background-color: #
   color: #C9CCD0;
   font-size: 14px;
 }
-/* A rim, so a blue part of the circle does not melt into the blue button. */
-.onblue { border-radius: 999px; box-shadow: 0 0 0 2px #08090a; }
 .usesmark.other { background-color: rgba(232, 176, 126, 0.13); border-color: rgba(232, 176, 126, 0.45); color: #E8B07E; }
 .shell button.chip.switch { padding: 0 14px; font-size: 18px; }
+/* A rim, so a blue part of the circle does not melt into the blue button. */
+.onblue { border-radius: 999px; box-shadow: 0 0 0 2px #08090a; }
 .tiletext.small { font-size: 10px; }
 .tiletext.tiny { font-size: 9px; }
 button.chip.tchip { min-width: 0; padding: 0 2px; }

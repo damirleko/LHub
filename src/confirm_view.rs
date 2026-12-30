@@ -215,7 +215,6 @@ fn value(v: &Val, tip: &str, new: bool) -> gtk::Widget {
             // A long one breaks between its keys, and inside one only when nothing else fits:
             // it never widens the window.
             l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-            l.set_natural_wrap_mode(gtk::NaturalWrapMode::Word);
             let attrs = gtk::pango::AttrList::new();
             attrs.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
             l.set_attributes(Some(&attrs));
