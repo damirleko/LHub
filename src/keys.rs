@@ -77,7 +77,7 @@ pub fn combo_macro(mods: &[u32], key: u32) -> Mapping {
 /// If a macro is exactly a key or combination made by `combo_macro`, its modifiers and key.
 pub fn combo_of(ev: &[MacroEvent]) -> Option<(Vec<u32>, u32)> {
     let n = ev.len();
-    if n < 2 || n % 2 != 0 {
+    if n < 2 || !n.is_multiple_of(2) {
         return None;
     }
     let m = (n - 2) / 2;

@@ -1,27 +1,19 @@
 //! Random writes to the fake G733 (fixed seeds): each value reads back as written, the others
 //! stay, nothing is stored permanently by accident, and the first copy brings everything back.
 
+mod common;
+
 use lhub::fake_g733::FakeG733;
 use lhub::g733::{self, Change};
 use lhub::hidpp::Hidpp;
 
-struct Rng(u64);
-
-impl Rng {
-    fn below(&mut self, n: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 % n as u64) as usize
-    }
-}
+use common::{temp_dir, Rng};
 
 #[test]
 fn random_writes_read_back_and_restore() {
     for seed in 1..=300u64 {
-        let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-        let dir = std::env::temp_dir().join(format!("lhub-fuzz-hs-{}-{seed}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let mut r = Rng::seeded(seed);
+        let dir = temp_dir(&format!("hs-{seed}"));
         let mut h = Hidpp::new(FakeG733::new());
         let first = g733::read_state(&mut h).unwrap();
         for step in 0..12 {
@@ -60,6 +52,5 @@ fn random_writes_read_back_and_restore() {
         for (z, l) in &first.lights {
             assert!(end.light(*z).unwrap().same_as(l), "seed {seed}: zone {z}");
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

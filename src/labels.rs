@@ -295,7 +295,7 @@ pub fn needs_key_note(buttons: &[crate::mouse::Button]) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Step 4e: the profile and level the mouse really uses
+// The profile and level the mouse really uses
 // ---------------------------------------------------------------------------
 
 /// Shown when the mouse cannot be read directly; then no level is marked as active.

@@ -1,4 +1,4 @@
-//! Step 4e: which profile and DPI level the G502 HERO really uses, read straight from the mouse
+//! Which profile and DPI level the G502 HERO really uses, read straight from the mouse
 //! over HID++ 2.0 (feature 0x8100 "onboard profiles"), not from ratbagd.
 //!
 //! ratbagd 0.18 reads the active profile and level only when it starts, never sees presses of

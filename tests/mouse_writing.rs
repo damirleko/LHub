@@ -1,29 +1,17 @@
-//! Step 2 tests: changing the mouse through a fake ratbagd.
+//! Changing the mouse through a fake ratbagd.
 
-use std::path::PathBuf;
+mod common;
 
 use lhub::backup;
 use lhub::edit::{self, WriteOp};
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::onboard::HidppMouse;
-use lhub::mouse::{self, Dpi, LedMode, MacroEvent, Mapping, Mouse, MouseStatus};
+use lhub::mouse::{Dpi, LedMode, MacroEvent, Mapping, Mouse};
 
-const NOW: edit::Timing = edit::Timing::TEST;
+use common::{read, temp_dir, NOW};
+
 const KEY_A: u32 = 30;
 const KEY_ALT: u32 = 56;
-
-fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lhub-test-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    d
-}
-
-fn read(bus: &FakeRatbag) -> Mouse {
-    match mouse::read_mouse(bus) {
-        MouseStatus::Ready(m) => m,
-        other => panic!("not ready: {other:?}"),
-    }
-}
 
 fn edit(m: &Mouse, f: impl FnOnce(&mut Mouse)) -> Mouse {
     let mut e = m.clone();
@@ -100,7 +88,6 @@ fn no_write_when_backup_cannot_be_saved() {
     assert!(out.error.as_deref().unwrap().contains("nije spremljena"));
     assert!(!out.wrote);
     assert!(bus.writes().is_empty(), "wrote without backup: {:?}", bus.writes());
-    let _ = std::fs::remove_file(&dir);
 }
 
 #[test]
@@ -151,8 +138,8 @@ fn dpi_and_rate_limited_to_supported_values() {
     // Unchanged values the mouse already has (1050 DPI in profile 4) never block a write.
     let ok = edit(&base, |m| m.profiles[3].report_rate = Some(500));
     assert!(edit::validate(&base, &ok).is_empty(), "{:?}", edit::validate(&base, &ok));
-    // Step 4e: switching off the level the mouse uses is no longer refused here; when writing,
-    // the mouse goes to the default level (see step4e.rs).
+    // Switching off the level the mouse uses is no longer refused here; when writing,
+    // the mouse goes to the default level (see live_profile.rs).
     let off = edit(&base, |m| m.profiles[1].resolutions[1].disabled = true);
     assert!(edit::validate(&base, &off).is_empty(), "{:?}", edit::validate(&base, &off));
 }
@@ -175,14 +162,14 @@ fn enabling_a_level_and_making_it_active_is_ordered() {
         vec![
             WriteOp::ResolutionEnabled { profile: 2, res: 1, enabled: true },
             WriteOp::ResolutionDpi { profile: 2, res: 1, dpi: Dpi::Single(1600) },
-            // Step 4e: the active level is not written with Primijeni.
+            // The active level is not written with Primijeni.
         ]
     );
     let out = edit::apply_changes(&bus, Some(&mut HidppMouse::new(bus.hw())), &temp_dir("order"), &base, &edited, NOW);
     assert!(out.ok(), "{:?} {:?}", out.error, out.mismatches);
 }
 
-/// Point 1: Commit returns 0 before the mouse is written; success only once IsDirty is false.
+/// Commit returns 0 before the mouse is written; success only once IsDirty is false.
 #[test]
 fn waits_for_is_dirty_to_clear_after_commit() {
     let dir = temp_dir("dirty-ok");
@@ -199,7 +186,7 @@ fn waits_for_is_dirty_to_clear_after_commit() {
     assert!(log[commit + 1..].iter().any(|l| l.contains("/profile/") && l.starts_with("GetAll")));
 }
 
-/// Point 1: the write fails after Commit returned 0. ratbagd keeps the new values in memory,
+/// The write fails after Commit returned 0. ratbagd keeps the new values in memory,
 /// so reading back "matches" — only IsDirty shows the failure.
 #[test]
 fn write_failure_after_commit_is_reported_through_is_dirty() {
@@ -216,10 +203,10 @@ fn write_failure_after_commit_is_reported_through_is_dirty() {
     assert!(out.mismatches.is_empty(), "{:?}", out.mismatches);
     assert_eq!(bus.working.borrow().profiles[1].resolutions[1].dpi, Dpi::Single(900));
     assert_eq!(bus.committed.borrow().profiles[1].resolutions[1].dpi, Dpi::Single(800));
-    assert!(out.wrote, "Vrati staro must be offered");
+    assert!(out.wrote, "Vrati prvu kopiju must be offered");
 }
 
-/// Point 3: a single key is always sent as a short macro (type 4), never as type 3.
+/// A single key is always sent as a short macro (type 4), never as type 3.
 #[test]
 fn single_key_is_sent_as_press_release_macro() {
     let dir = temp_dir("key-macro");
@@ -237,7 +224,7 @@ fn single_key_is_sent_as_press_release_macro() {
     );
 }
 
-/// Point 3 also holds for "Vrati staro": a key in the first copy goes back as a macro.
+/// Also with "Vrati prvu kopiju": a key in the first copy goes back as a macro.
 #[test]
 fn restore_sends_a_saved_key_as_macro() {
     let dir = temp_dir("key-restore");
@@ -307,7 +294,7 @@ fn piper_1076_extra_modifiers_on_a_key_are_detected() {
     assert!(msg.contains("modifikatore (Alt)"), "{msg}");
     assert!(msg.contains("1076"), "{msg}");
 
-    // And "Vrati staro" puts the button back.
+    // And "Vrati prvu kopiju" puts the button back.
     let back = edit::restore_first_copy(&bus, Some(&mut HidppMouse::new(bus.hw())), &dir, NOW);
     assert!(back.ok(), "{:?} {:?}", back.error, back.mismatches);
     assert_eq!(bus.committed.borrow().profiles[1].buttons[3].mapping, Mapping::Button(4));
@@ -416,4 +403,21 @@ fn apply_does_not_undo_a_dpi_change_made_on_the_mouse_meanwhile() {
 fn first_copy_folder_keeps_the_old_name() {
     let dir = backup::default_dir().unwrap();
     assert!(dir.ends_with(".local/share/moji-uredjaji"), "{}", dir.display());
+}
+
+/// The left click is checked against the mouse as it is now, not as it was when the window read it.
+#[test]
+fn left_click_is_checked_on_the_fresh_mouse() {
+    let dir = temp_dir("left");
+    let mut m = sample_g502();
+    m.profiles[1].buttons[3].mapping = Mapping::Button(1);
+    let bus = FakeRatbag::new(m).with_real(3, 1);
+    let mut hw = HidppMouse::new(bus.hw());
+    let base = read(&bus);
+    let mut e = base.clone();
+    e.profiles[1].buttons[0].mapping = Mapping::Button(2);
+    // Another program takes the second left click away meanwhile.
+    bus.press_hardware(|m| m.profiles[1].buttons[3].mapping = Mapping::Button(4));
+    edit::apply_changes(&bus, Some(&mut hw), &dir, &base, &e, NOW);
+    assert!(bus.committed.borrow().profiles[1].buttons.iter().any(|b| b.mapping == Mapping::Button(1)), "no left click left");
 }

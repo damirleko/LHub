@@ -1,4 +1,4 @@
-//! Step 4f: what the new look shows, kept free of GTK so it can be tested.
+//! What the window shows, kept free of GTK so it can be tested.
 //!
 //! - The device drawings (`izgled/mis.svg`, `izgled/slusalice.svg`) recoloured per zone by
 //!   changing the colour of one group; a zone that is off is #39424E without its glow group.

@@ -110,7 +110,7 @@ pub fn make_default(p: &mut Profile, index: u32) -> Result<(), &'static str> {
 }
 
 // ---------------------------------------------------------------------------
-// Step 4g: values the mouse has but libratbag does not list
+// Values the mouse has but libratbag does not list
 // ---------------------------------------------------------------------------
 
 /// The value of a level (x for a separate x/y value).

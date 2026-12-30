@@ -1,38 +1,16 @@
 //! Random edits of the fake mouse (always the same ones, from fixed seeds): whatever is applied
 //! must be on the mouse, nothing else may change, and the first copy brings everything back.
 
-use std::path::PathBuf;
+mod common;
 
 use lhub::edit::{self, Timing, WriteOp};
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::keys;
 use lhub::levels;
-use lhub::mouse::{self, Dpi, LedMode, Mapping, Mouse, MouseStatus};
+use lhub::mouse::{Dpi, LedMode, Mapping, Mouse};
 use lhub::onboard::{HidppMouse, LiveMouse};
 
-struct Rng(u64);
-
-impl Rng {
-    fn below(&mut self, n: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 % n as u64) as usize
-    }
-}
-
-fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lhub-fuzz-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    d
-}
-
-fn read(bus: &FakeRatbag) -> Mouse {
-    match mouse::read_mouse(bus) {
-        MouseStatus::Ready(m) => m,
-        other => panic!("not ready: {other:?}"),
-    }
-}
+use common::{read, temp_dir, Rng};
 
 /// One change a person can make in the window.
 fn random_edit(m: &mut Mouse, r: &mut Rng) {
@@ -68,7 +46,7 @@ fn random_edit(m: &mut Mouse, r: &mut Rng) {
 fn random_edits_are_written_exactly_and_restored() {
     let (mut written, mut refused) = (0, 0);
     for seed in 1..=400u64 {
-        let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut r = Rng::seeded(seed);
         let dir = temp_dir(&format!("write-{seed}"));
         let bus = FakeRatbag::new(sample_g502()).with_real(3, 1);
         let mut hw = HidppMouse::new(bus.hw());
@@ -146,7 +124,6 @@ fn random_edits_are_written_exactly_and_restored() {
             }
             assert_eq!(bus.real_now().0, before.0, "seed {seed}: restore keeps the profile");
         }
-        let _ = std::fs::remove_dir_all(&dir);
         // Only reading and switching functions, never the memory ones.
         let bad: Vec<u8> = bus.real.borrow().functions().into_iter().filter(|f| ![2, 3, 4, 11, 12].contains(f)).collect();
         assert!(bad.is_empty(), "seed {seed}: forbidden functions {bad:?}");

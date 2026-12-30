@@ -1,4 +1,4 @@
-//! Step 4h: what the confirmation window shows, as plain data (so it can be tested without GTK).
+//! What the confirmation window shows, as plain data (so it can be tested without GTK).
 //!
 //! One `Row` per change that is written: an icon and a short name, the old and the new value
 //! (a number, a colour circle, an icon or short text), the full sentence for screen readers and,
@@ -322,13 +322,18 @@ pub fn mouse_restore_sheet(now: &Mouse, copy: &Mouse) -> Sheet {
 
 /// Icon of a headset lighting effect (the same icons as the mouse's effects).
 pub fn effect_icon(effect: u16) -> &'static str {
-    match effect {
+    known_effect_icon(effect).unwrap_or("sun")
+}
+
+/// The same, `None` for an effect without an icon.
+pub fn known_effect_icon(effect: u16) -> Option<&'static str> {
+    Some(match effect {
         g733::EFFECT_OFF => "off",
         g733::EFFECT_STATIC => "sun",
         g733::EFFECT_BREATHE => "wave",
         g733::EFFECT_CYCLE => "cyc",
-        _ => "sun",
-    }
+        _ => return None,
+    })
 }
 
 /// Rows for one headset zone whose lighting differs: the effect (icons), the colour (circles),

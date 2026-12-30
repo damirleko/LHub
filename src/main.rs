@@ -1,13 +1,11 @@
 //! LHub - GTK4/libadwaita window.
 //!
-//! Step 1: shows DPI, report rate, profiles, buttons and lighting of the G502 HERO (via ratbagd)
-//! and the G733 battery (via headsetcontrol).
-//! Step 2: the mouse can be changed. Changes are collected and only written on "Primijeni",
-//! after a first backup of all profiles exists; "Vrati prvu kopiju" restores that backup.
-//! Step 4: the G733 over HID++ 2.0 (equalizer, sidetone, auto power-off, lighting) on its own
-//! "Slušalice" tab; the battery still comes from headsetcontrol.
-//! Step 4f: a narrow bar with device icons on the left (on top below 1000 px), drawings of the
-//! devices, icons instead of most text; F5 reads the devices again.
+//! Shows the G502 HERO (DPI, report rate, profiles, buttons and lighting, via ratbagd) and the
+//! G733 (battery via headsetcontrol; equalizer, sidetone, auto power-off and lighting over
+//! HID++ 2.0). Changes to the mouse are collected and written only with the check mark, after a
+//! first backup of all profiles exists; "Vrati prvu kopiju" restores that backup.
+//! A narrow bar with device icons is on the left (on top below 1000 px), the devices are drawn,
+//! and icons stand in for most text; F5 reads the devices again.
 //!
 //! `--pozadina`: no window; watches the headset battery (see `lhub::watch`).
 //!
@@ -68,7 +66,7 @@ fn main() -> glib::ExitCode {
             // Screenshot check only: the fake G502 (Profil 3 shown, Razina 2 open), never written.
             "--demo-mis" => demo_mouse = true,
             // With --demo-mis: also open the confirmation for a sample change (never written).
-            // Optional kind: boje, mijesano, dva, vrati (step 4h screenshots).
+            // Optional kind: boje, mijesano, dva, vrati (for screenshots).
             "--demo-potvrda" => {
                 demo_mouse = true;
                 demo_confirm = true;

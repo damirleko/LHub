@@ -1,10 +1,10 @@
-//! The "Miš" tab (step 4f look, izgled/mis.png): the G502 HERO drawing with its 11 buttons
+//! The "Miš" tab (izgled/mis.png): the G502 HERO drawing with its 11 buttons
 //! around it, the five profiles as circles in their lighting colours, the DPI scale and the two
 //! lighting zones. Collects changes, writes them with the check mark and restores the first
 //! backup from the clock in the side bar. From 1000 px wide as in the picture; below that
 //! without the drawing (the buttons are a grid of icons).
 //!
-//! Writing, checking and protecting the mouse are unchanged (see `edit`, `onboard`).
+//! Writing, checking and protecting the mouse live in `edit` and `onboard`.
 
 use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
@@ -98,7 +98,7 @@ pub fn locked(ui: &Ui, pi: u32, ri: u32) -> bool {
     }
     // Still the value read from the mouse (a level already changed is no longer locked).
     let now = ui.edited.borrow().as_ref().and_then(|m| m.profiles.iter().find(|p| p.index == pi).and_then(|p| p.resolutions.iter().find(|x| x.index == ri)).cloned());
-    now.map_or(true, |n| !n.disabled && n.dpi == r.dpi)
+    now.is_none_or(|n| !n.disabled && n.dpi == r.dpi)
 }
 
 fn unlock(ui: &Rc<Ui>, pi: u32, ri: u32) {
@@ -531,7 +531,7 @@ pub fn poll(ui: &Rc<Ui>) {
     });
     // With the mouse away it is looked for also with changes waiting.
     let editing = |u: &Ui| u.has_changes() && u.mouse_status.borrow().is_none();
-    if tick % 5 != 0 || ui.busy.get() || ui.polling.get() || editing(ui) {
+    if !tick.is_multiple_of(5) || ui.busy.get() || ui.polling.get() || editing(ui) {
         return;
     }
     ui.polling.set(true);
@@ -1133,7 +1133,6 @@ fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Mapping]) -> T
                     r.set_visible(open);
                 }
                 set_group_open(row, open);
-                return;
             }
             Some(RowKind::Action(m)) => {
                 if let Some(p) = pw.upgrade() {
@@ -1658,10 +1657,7 @@ fn drag_level_to(ui: &Rc<Ui>, pi: u32, ri: u32, x: f64, w: f64) {
     // The scale's own range, then the closest value this level accepts.
     let all: Vec<u32> = if r.supported.is_empty() { vec![] } else { level_choices(ui, pi, r) };
     let Some(v) = art::dpi_at(frac, &all).or_else(|| art::dpi_at(frac, &[min, max])) else { return };
-    let cur = match r.dpi {
-        Dpi::Single(d) => d,
-        Dpi::Xy(x, _) => x,
-    };
+    let cur = levels::value(r);
     if v != cur && !r.supported.is_empty() {
         set_level_dpi(ui, pi, ri, v);
     }
@@ -1685,7 +1681,7 @@ fn open_neighbour(ui: &Rc<Ui>, _pi: u32, next: bool) {
         .resolutions
         .iter()
         .filter(|r| !r.disabled)
-        .map(|r| (r.index, match r.dpi { Dpi::Single(d) => d, Dpi::Xy(x, _) => x }))
+        .map(|r| (r.index, levels::value(r)))
         .collect();
     on.sort_by_key(|(i, d)| (*d, *i));
     let pos = on.iter().position(|(i, _)| Some(*i) == ui.open_level.get()).unwrap_or(0);
@@ -1699,16 +1695,7 @@ fn open_neighbour(ui: &Rc<Ui>, _pi: u32, next: bool) {
 fn led_modes(l: &mouse::Led) -> Vec<(LedMode, &'static str)> {
     [(LedMode::Off, "off"), (LedMode::On, "sun"), (LedMode::Breathing, "wave"), (LedMode::Cycle, "cyc")]
         .into_iter()
-        .filter(|(m, _)| {
-            let code = match m {
-                LedMode::Off => 0,
-                LedMode::On => 1,
-                LedMode::Cycle => 2,
-                LedMode::Breathing => 3,
-                LedMode::Unknown(n) => *n,
-            };
-            l.modes.is_empty() || l.modes.contains(&code)
-        })
+        .filter(|(m, _)| l.modes.is_empty() || l.modes.contains(&m.code()))
         .collect()
 }
 
@@ -2003,7 +1990,7 @@ fn fill_dpi(ui: &Rc<Ui>, c: &DpiCtl, base: &Mouse, p: &Profile, live: &LiveState
             .resolutions
             .iter()
             .filter(|r| !r.disabled)
-            .map(|r| (r.index, match r.dpi { Dpi::Single(d) => d, Dpi::Xy(x, _) => x }, r.default))
+            .map(|r| (r.index, levels::value(r), r.default))
             .collect();
         m.offered = p.resolutions.iter().find(|r| !r.supported.is_empty()).map(|r| r.supported.clone()).unwrap_or_default();
         m.open = open;
@@ -2025,10 +2012,7 @@ fn fill_dpi(ui: &Rc<Ui>, c: &DpiCtl, base: &Mouse, p: &Profile, live: &LiveState
         set_tip(&c.area, "DPI: nijedna razina nije uključena");
         return;
     };
-    let current = match r.dpi {
-        Dpi::Single(d) => d,
-        Dpi::Xy(x, _) => x,
-    };
+    let current = levels::value(r);
     let mut tags: Vec<&str> = vec![];
     if r.active {
         tags.push("aktivna");

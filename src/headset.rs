@@ -84,11 +84,7 @@ pub enum HeadsetStatus {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Headset {
-    pub device: String,
-    pub product: String,
     pub capabilities: Vec<String>,
-    /// Capabilities whose current value can be read back from the device.
-    pub readable: Vec<String>,
     pub battery: Battery,
 }
 
@@ -215,7 +211,6 @@ pub fn parse_headset_json(text: &str) -> HeadsetStatus {
             .unwrap_or_default()
     };
     let capabilities = strings("capabilities_str");
-    let readable = strings("readable_capabilities_str");
     let battery_error = dev
         .get("errors")
         .and_then(|e| e.get("battery"))
@@ -240,10 +235,7 @@ pub fn parse_headset_json(text: &str) -> HeadsetStatus {
     };
 
     HeadsetStatus::Ready(Headset {
-        device: dev.get("device").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-        product: dev.get("product").and_then(|v| v.as_str()).unwrap_or("G733").to_string(),
         capabilities,
-        readable,
         battery,
     })
 }

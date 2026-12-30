@@ -1,34 +1,22 @@
-//! Step 4c tests with the fake mouse: texts (7), the key note (6), mouse lighting (12) and
-//! "Druga tipka…" (17). The window checks for 1 and 6 are in the binary (`cargo test --bin`).
+//! Texts, the key note, mouse lighting and "Druga tipka…" with the fake mouse. The window
+//! checks of the texts and the key note are in the binary (`cargo test --bin`).
 
-use std::path::PathBuf;
+mod common;
 
-use lhub::edit;
+use lhub::edit::{self, WriteOp};
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::keys::{self, Captured, Mods};
 use lhub::labels;
 use lhub::onboard::HidppMouse;
-use lhub::mouse::{self, LedMode, MacroEvent, Mapping, Mouse, MouseStatus};
+use lhub::mouse::{LedMode, MacroEvent, Mapping};
 
-const NOW: edit::Timing = edit::Timing::TEST;
+use common::{read, temp_dir, NOW};
+
 const KEY_T: u32 = 20;
 /// GTK on Linux reports evdev code + 8.
 const HW: u32 = 8;
 
-fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lhub-test-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    d
-}
-
-fn read(bus: &FakeRatbag) -> Mouse {
-    match mouse::read_mouse(bus) {
-        MouseStatus::Ready(m) => m,
-        other => panic!("not ready: {other:?}"),
-    }
-}
-
-// --- 7 ---------------------------------------------------------------------
+// --- Confirmation and success texts ----------------------------------------
 
 #[test]
 fn confirmation_heading_uses_the_object_form() {
@@ -53,7 +41,7 @@ fn restoring_says_vraceno_not_zapisano() {
     }
 }
 
-// --- 6 (model) ---------------------------------------------------------------
+// --- The key note (model) --------------------------------------------------
 
 #[test]
 fn key_note_is_short_and_follows_the_buttons() {
@@ -69,7 +57,7 @@ fn key_note_is_short_and_follows_the_buttons() {
     assert!(labels::KEY_NOTE.chars().count() <= 90, "{}", labels::KEY_NOTE.chars().count());
 }
 
-// --- 12 ----------------------------------------------------------------------
+// --- Mouse lighting --------------------------------------------------------
 
 #[test]
 fn brightness_only_where_the_mouse_reports_it() {
@@ -100,7 +88,7 @@ fn switching_from_stalno_to_disanje_does_not_write_brightness_0() {
     assert_eq!(l.brightness, 255);
 }
 
-// --- 17 ----------------------------------------------------------------------
+// --- "Druga tipka…" --------------------------------------------------------
 
 #[test]
 fn ctrl_shift_t_becomes_a_short_macro() {
@@ -147,5 +135,24 @@ fn captured_combo_is_written_as_macro_and_reads_back() {
     assert!(out.ok(), "{out:?}");
     assert!(bus.writes().iter().any(|w| w.contains("Mapping type=4")), "{:?}", bus.writes());
     assert_eq!(read(&bus).profiles[0].buttons[6].mapping, action);
-    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// From colour cycling (its stored colour is black) to "Stalno": the light must not go out.
+#[test]
+fn steady_after_cycle_is_not_black() {
+    let mut led = sample_g502().profiles[0].leds[0].clone();
+    edit::set_led_mode(&mut led, LedMode::On);
+    assert_ne!(led.color, (0, 0, 0));
+}
+
+/// There and back again is no change.
+#[test]
+fn effect_there_and_back_is_no_change() {
+    let mut base = sample_g502();
+    base.profiles[3].leds[0].brightness = 0; // as the real mouse reports in "Stalno"
+    let mut e = base.clone();
+    edit::set_led_mode(&mut e.profiles[3].leds[0], LedMode::Breathing);
+    edit::set_led_mode(&mut e.profiles[3].leds[0], LedMode::On);
+    let ops: Vec<WriteOp> = edit::diff(&base, &e);
+    assert!(ops.is_empty(), "{ops:?}");
 }

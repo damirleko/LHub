@@ -1,40 +1,25 @@
-//! Step 4e: the profile and DPI level the mouse really uses. The fake mouse keeps its real state
-//! apart from ratbagd's memory, with ratbagd 0.18's faults (G-keys unseen, profile counted one
-//! too far at start, Commit selects what ratbagd remembers).
+//! The profile and DPI level the mouse really uses. The fake mouse keeps its real state apart
+//! from ratbagd's memory, with ratbagd 0.18's faults (G-keys unseen, profile counted one too
+//! far at start, Commit selects what ratbagd remembers).
 
-use std::path::PathBuf;
+mod common;
+
 use std::time::Duration;
 
-use lhub::edit::{self, Timing};
+use lhub::edit;
 use lhub::fake::{sample_g502, FakeMouseHw, FakeRatbag};
 use lhub::hidpp::HidppError;
 use lhub::labels;
 use lhub::levels;
-use lhub::mouse::{self, Dpi, Mouse, MouseStatus};
+use lhub::mouse::{Dpi, Mouse};
 use lhub::onboard::{self, HidppMouse, Live, LiveMouse, FEATURE_ONBOARD};
 
-const NOW: Timing = Timing::TEST;
+use common::{read, temp_dir, NOW};
+
 /// Profil 2 (index 1) of the sample is what ratbagd remembers as active.
 const RATBAGD_PROFILE: u32 = 1;
 /// The person's mouse on 2026-12-29: profile 4, level 2 (2950 DPI).
 const REAL: Live = Live { profile: 3, level: 1 };
-
-fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("lhub-4e-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    d
-}
-
-fn temp_dir_path(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("lhub-4e-{}-{name}", std::process::id()))
-}
-
-fn read(bus: &FakeRatbag) -> Mouse {
-    match mouse::read_mouse(bus) {
-        MouseStatus::Ready(m) => m,
-        other => panic!("not ready: {other:?}"),
-    }
-}
 
 /// What the app shows: ratbagd's settings, active profile and level from the mouse itself.
 fn shown(bus: &FakeRatbag, hw: &mut HidppMouse<FakeMouseHw>) -> Mouse {
@@ -172,7 +157,6 @@ fn restore_keeps_the_mouse_on_profile_4_level_2_and_leaves_the_copy() {
     assert_eq!(real(&bus), REAL, "restore must not move the mouse to the copy's profile");
     assert!(!out.changes.iter().any(|c| c.what.contains("Aktivn")), "{:?}", out.changes);
     assert_eq!(std::fs::read(lhub::backup::first_copy_path(&dir)).unwrap(), copy, "copy unchanged");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -221,9 +205,10 @@ fn mouse_that_cannot_be_read_directly() {
     let base = m.clone();
     let mut e = m.clone();
     e.profiles[1].report_rate = Some(500);
-    let out = edit::apply_changes(&bus, Some(&mut hw), &temp_dir("unread"), &base, &e, NOW);
+    let dir = temp_dir("unread");
+    let out = edit::apply_changes(&bus, Some(&mut hw), &dir, &base, &e, NOW);
     // Without knowing the profile in use nothing is written: Commit would switch the mouse.
-    assert!(!temp_dir_path("unread").exists(), "no first copy either");
+    assert!(!dir.exists(), "no first copy either");
     assert!(!out.ok() && !out.wrote && out.error.unwrap().contains("ne može izravno pročitati"));
     let out = edit::apply_changes(&bus, None, &temp_dir("unread2"), &base, &e, NOW);
     assert!(!out.ok() && !out.wrote);
@@ -256,7 +241,6 @@ fn only_the_five_allowed_functions_reach_the_mouse() {
     for r in &hw.hidpp.transport.sent {
         assert!(r[2] == 0 && r[3] >> 4 == 0 || r[2] == lhub::fake::FAKE_ONBOARD_INDEX, "{r:?}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

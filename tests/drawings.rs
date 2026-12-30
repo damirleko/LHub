@@ -1,4 +1,4 @@
-//! Step 4f: drawings recoloured per zone, button places and icons, the DPI scale's helpers.
+//! Drawings recoloured per zone, button places and icons, the DPI scale's helpers.
 //! Pure functions only; the window itself is checked in src/ui_tests.rs.
 
 use lhub::art::{self, Look};

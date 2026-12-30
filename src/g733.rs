@@ -748,7 +748,7 @@ pub fn apply<T: HidTransport>(h: &mut Hidpp<T>, backup_dir: &Path, change: &Chan
     out
 }
 
-/// "Vrati staro" for the headset: writes everything from the first headset backup
+/// "Vrati prvu kopiju" for the headset: writes everything from the first headset backup
 /// (lighting not stored permanently), then reads back and compares.
 pub fn restore<T: HidTransport>(h: &mut Hidpp<T>, backup_dir: &Path) -> Outcome {
     let mut out = Outcome::default();
@@ -835,7 +835,7 @@ pub fn save_my_eq(dir: &Path, g: &[i8]) -> Result<(), String> {
 
 pub fn band_label(hz: u32) -> String {
     if hz >= 1000 {
-        if hz % 1000 == 0 {
+        if hz.is_multiple_of(1000) {
             format!("{}k", hz / 1000)
         } else {
             format!("{:.1}k", hz as f32 / 1000.0)

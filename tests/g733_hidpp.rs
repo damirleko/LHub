@@ -1,4 +1,6 @@
-//! Step 4 tests: G733 over HID++ 2.0 with a fake headset only (never the real one).
+//! G733 over HID++ 2.0 with a fake headset only (never the real one).
+
+mod common;
 
 use std::path::PathBuf;
 
@@ -6,11 +8,7 @@ use lhub::fake_g733::FakeG733;
 use lhub::g733::{self, Change, ReadError, EFFECT_BREATHE, EFFECT_CYCLE, EFFECT_OFF, EFFECT_STATIC};
 use lhub::hidpp::{Hidpp, HidppError, FEATURE_EQUALIZER, FEATURE_LEDS, FEATURE_SIDETONE};
 
-fn dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("moji-g733-test-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    d
-}
+use common::temp_dir;
 
 fn session(f: FakeG733) -> Hidpp<FakeG733> {
     Hidpp::new(f)
@@ -95,7 +93,7 @@ fn timeout_when_nothing_answers() {
 
 #[test]
 fn switched_off_headset_shows_no_values_and_gets_no_writes() {
-    let d = dir("off");
+    let d = temp_dir("off");
     let mut f = FakeG733::new();
     f.faults.off = true;
     let mut h = session(f);
@@ -123,7 +121,7 @@ fn device_error_reply_is_reported() {
 
 #[test]
 fn negative_db_are_read_and_written_as_int8() {
-    let d = dir("negative");
+    let d = temp_dir("negative");
     let mut f = FakeG733::new();
     f.eq = [-4, -3, -2, -1, 0, 2, 4, 5, 4, 2];
     let mut h = session(f);
@@ -151,7 +149,7 @@ fn negative_db_are_read_and_written_as_int8() {
 
 #[test]
 fn first_copy_is_saved_before_writing_and_never_overwritten() {
-    let d = dir("first-copy");
+    let d = temp_dir("first-copy");
     let mut h = session(FakeG733::new());
     let out = g733::apply(&mut h, &d, &Change::Sidetone(25));
     assert!(out.ok(), "{:?} {:?}", out.error, out.mismatches);
@@ -169,19 +167,18 @@ fn first_copy_is_saved_before_writing_and_never_overwritten() {
 
 #[test]
 fn no_write_when_first_copy_cannot_be_saved() {
-    let d = dir("blocked");
+    let d = temp_dir("blocked");
     std::fs::write(&d, "a file, not a folder").unwrap();
     let mut h = session(FakeG733::new());
     let out = g733::apply(&mut h, &d, &Change::Sidetone(25));
     assert!(out.error.is_some());
     assert_eq!(h.transport.sidetone, 0);
     assert!(h.transport.calls_to(FEATURE_SIDETONE).iter().all(|(f, _)| *f == 0));
-    let _ = std::fs::remove_file(&d);
 }
 
 #[test]
 fn write_is_read_back_and_compared() {
-    let d = dir("verify");
+    let d = temp_dir("verify");
     let mut f = FakeG733::new();
     f.faults.writes_ignored = true;
     let mut h = session(f);
@@ -192,7 +189,7 @@ fn write_is_read_back_and_compared() {
 
 #[test]
 fn sidetone_range_is_0_to_100() {
-    let d = dir("sidetone");
+    let d = temp_dir("sidetone");
     let mut h = session(FakeG733::new());
     assert!(g733::apply(&mut h, &d, &Change::Sidetone(100)).ok());
     let out = g733::apply(&mut h, &d, &Change::Sidetone(101));
@@ -202,7 +199,7 @@ fn sidetone_range_is_0_to_100() {
 
 #[test]
 fn lights_are_temporary_unless_saved_to_headset() {
-    let d = dir("lights");
+    let d = temp_dir("lights");
     let mut h = session(FakeG733::new());
     let s = g733::read_state(&mut h).unwrap();
     let strips = s.light(1).unwrap().with_color((0xD8, 0x9B, 0x6A)).with_brightness(60);
@@ -238,7 +235,7 @@ fn light_effects_encode_like_g733_control() {
 
 #[test]
 fn restore_brings_back_the_first_copy() {
-    let d = dir("restore");
+    let d = temp_dir("restore");
     let mut h = session(FakeG733::new());
     let s = g733::read_state(&mut h).unwrap();
     assert!(g733::apply(&mut h, &d, &Change::Eq(vec![7, 6, 4, 2, 0, 0, 0, 0, 0, 0])).ok());
@@ -262,7 +259,7 @@ fn restore_brings_back_the_first_copy() {
 #[test]
 fn restore_without_copy_writes_nothing() {
     let mut h = session(FakeG733::new());
-    let out = g733::restore(&mut h, &dir("no-copy"));
+    let out = g733::restore(&mut h, &temp_dir("no-copy"));
     assert!(out.error.is_some());
     assert!(h.transport.sent.is_empty());
 }
@@ -275,7 +272,7 @@ fn only_allowed_features_are_used() {
     assert_eq!(h.call(0x0003, 0, &[]), Err(HidppError::NotAllowed(0x0003)));
     assert!(h.transport.sent.is_empty());
     // A full read + every kind of write touches only the allowed features.
-    let d = dir("allowed");
+    let d = temp_dir("allowed");
     let s = g733::read_state(&mut h).unwrap();
     let _ = g733::apply(&mut h, &d, &Change::Eq(vec![1; 10]));
     let _ = g733::apply(&mut h, &d, &Change::Sidetone(3));
@@ -305,7 +302,7 @@ fn presets_fit_the_band_count() {
 
 #[test]
 fn finds_the_hidraw_node_from_sysfs() {
-    let sys = dir("sysfs");
+    let sys = temp_dir("sysfs");
     for (n, id) in [("hidraw0", "0003:0000046D:0000C08B"), ("hidraw3", "0003:0000046D:00000AB5")] {
         let p = sys.join(n).join("device");
         std::fs::create_dir_all(&p).unwrap();
@@ -364,7 +361,7 @@ fn a_power_event_is_not_taken_for_the_reply() {
 
 #[test]
 fn an_effect_the_zone_does_not_have_makes_the_copy_incomplete() {
-    let d = dir("unknown-effect");
+    let d = temp_dir("unknown-effect");
     let mut h = Hidpp::new(FakeG733::new());
     let mut odd = g733::read_state(&mut h).unwrap();
     odd.lights[0].1.effect = 0xFFFF;
@@ -375,7 +372,7 @@ fn an_effect_the_zone_does_not_have_makes_the_copy_incomplete() {
 
 #[test]
 fn a_first_copy_of_another_format_is_refused() {
-    let d = dir("format");
+    let d = temp_dir("format");
     let mut h = Hidpp::new(FakeG733::new());
     assert!(g733::apply(&mut h, &d, &Change::Sidetone(25)).ok());
     let p = g733::first_copy_path(&d);
@@ -384,4 +381,61 @@ fn a_first_copy_of_another_format_is_refused() {
     assert!(g733::load_first_copy(&d).is_err());
     let out = g733::apply(&mut h, &d, &Change::Sidetone(30));
     assert!(!out.ok() && h.transport.sidetone == 25, "{out:?}");
+}
+
+/// Lighting that could not be read must not become an incomplete first copy: that copy is never
+/// made again, so the original lighting would be lost.
+#[test]
+fn first_copy_is_not_saved_without_lighting() {
+    let dir = temp_dir("copy");
+    let mut f = FakeG733::new();
+    f.faults.error_on = vec![FEATURE_LEDS];
+    let mut h = Hidpp::new(f);
+    g733::apply(&mut h, &dir, &Change::Sidetone(25));
+    let copy = g733::load_first_copy(&dir).unwrap();
+    assert!(copy.is_none_or(|c| !c.state.lights.is_empty()), "the first copy has no lighting");
+}
+
+/// A first copy without lighting (made before this was checked) stops a change of the lighting,
+/// not the other changes.
+#[test]
+fn copy_without_lighting_stops_only_lighting() {
+    let dir = temp_dir("old-copy");
+    let mut h = Hidpp::new(FakeG733::new());
+    assert!(g733::apply(&mut h, &dir, &Change::Sidetone(25)).ok());
+    let mut b = g733::load_first_copy(&dir).unwrap().unwrap();
+    b.state.zones.clear();
+    b.state.lights.clear();
+    std::fs::write(g733::first_copy_path(&dir), serde_json::to_string(&b).unwrap()).unwrap();
+
+    let before = g733::read_state(&mut h).unwrap();
+    let light = before.light(0).unwrap().with_color((9, 9, 9));
+    let out = g733::apply(&mut h, &dir, &Change::Light { zone: 0, light, persist: false });
+    assert!(out.error.is_some_and(|e| e.contains("nema ovu postavku")));
+    assert_eq!(g733::read_state(&mut h).unwrap().lights, before.lights, "nothing written");
+    assert!(g733::apply(&mut h, &dir, &Change::Sidetone(30)).ok());
+}
+
+/// One part that cannot be read now must not stop the others from coming back.
+#[test]
+fn restore_goes_on_past_an_unreadable_part() {
+    let dir = temp_dir("restore");
+    let mut h = Hidpp::new(FakeG733::new());
+    assert!(g733::apply(&mut h, &dir, &Change::Sidetone(40)).ok());
+    let mut f = FakeG733::new();
+    f.sidetone = 40;
+    f.faults.error_on = vec![FEATURE_EQUALIZER];
+    let mut h = Hidpp::new(f);
+    let out = g733::restore(&mut h, &dir);
+    let now = g733::read_state(&mut h).unwrap();
+    assert_eq!(now.sidetone, Some(0), "sidetone is back ({:?})", out.error);
+}
+
+/// "Checked" may be said only when the value was really read back.
+#[test]
+fn equalizer_not_read_back_is_not_checked() {
+    let mut after = g733::read_state(&mut Hidpp::new(FakeG733::new())).unwrap();
+    after.eq = None;
+    after.eq_info = None;
+    assert!(g733::compare(&Change::Eq(vec![1; 10]), &after).is_some());
 }

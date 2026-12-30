@@ -28,14 +28,10 @@ pub const FEATURE_SIDETONE: u16 = 0x8300;
 pub const FEATURE_POWER: u16 = 0x1F20;
 pub const FEATURE_LEDS: u16 = 0x8070;
 
-/// The only features this app talks to on the headset.
-pub const ALLOWED_FEATURES: [u16; 5] =
-    [FEATURE_ROOT, FEATURE_EQUALIZER, FEATURE_SIDETONE, FEATURE_POWER, FEATURE_LEDS];
-
 /// What one session may call: (feature, functions). An empty function list = any function.
 pub type Allowed = &'static [(u16, &'static [u8])];
 
-/// Headset (G733): the five features of step 4, any of their functions.
+/// Headset (G733): the only features this app talks to on it, any of their functions.
 pub const HEADSET_ALLOWED: Allowed = &[
     (FEATURE_ROOT, &[]),
     (FEATURE_EQUALIZER, &[]),
