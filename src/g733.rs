@@ -1,5 +1,6 @@
 //! Logitech G733 over HID++ 2.0: equalizer (0x8310), sidetone (0x8300), auto power-off (0x1F20)
-//! and lighting (0x8070). The battery is still read with headsetcontrol (see `headset.rs`).
+//! and lighting (0x8070). The battery percentage is read with headsetcontrol (see `headset.rs`),
+//! the charge state from 0x1F20 (`read_charge`).
 //!
 //! Byte layouts of the lighting effect block, the equalizer replies and the equalizer preset
 //! curves follow felipearomani/g733-control (internal/g733/lights.go and eq.go),
@@ -21,6 +22,7 @@ pub const VENDOR_ID: u16 = 0x046D;
 pub const PRODUCT_ID: u16 = 0x0AB5;
 pub const SIDETONE_MAX: u8 = 100;
 pub const HEADSET_FIRST_COPY: &str = "prva-kopija-slusalice.json";
+const COPY_FORMAT: u32 = 1;
 pub const MY_EQ_FILE: &str = "moj-ekvilizator.json";
 
 pub const EFFECT_OFF: u16 = 0x0000;
@@ -252,14 +254,14 @@ impl G733State {
         changes
     }
 
-    /// All parts present: required for the first backup.
+    /// All parts present, with effects that can be written back: required for the first backup.
     pub fn complete(&self) -> bool {
         // The G733 always has light zones: none means that they could not be read.
         self.eq.is_some()
             && self.sidetone.is_some()
             && self.auto_off.is_some()
             && !self.zones.is_empty()
-            && self.zones.iter().all(|z| self.light(z.index).is_some())
+            && self.zones.iter().all(|z| self.light(z.index).is_some_and(|l| z.supports(l.effect)))
     }
 
     /// This state (a first copy) has the part that `c` replaces, so it can be brought back.
@@ -279,6 +281,8 @@ pub enum ReadError {
     NotConnected,
     /// The receiver is there but the headset does not answer (switched off / out of range).
     Offline(String),
+    /// The other LHub process keeps the headset.
+    Busy,
     Other(String),
 }
 
@@ -287,6 +291,7 @@ impl ReadError {
         match self {
             ReadError::NotConnected => "USB prijemnik slušalica G733 (046d:0ab5) nije pronađen.".into(),
             ReadError::Offline(d) => format!("Slušalice su ugašene ili izvan dometa ({d})."),
+            ReadError::Busy => crate::headset::BUSY.into(),
             ReadError::Other(e) => format!("Slušalice ne odgovaraju ispravno: {e}"),
         }
     }
@@ -302,13 +307,17 @@ fn read_err(e: HidppError) -> ReadError {
 
 /// Opens the G733 receiver's hidraw node.
 pub fn open_real() -> Result<Hidpp<crate::hidpp::Hidraw>, ReadError> {
-    let nodes = crate::hidpp::find_hidraw(VENDOR_ID, PRODUCT_ID);
+    open_nodes(crate::hidpp::find_hidraw(VENDOR_ID, PRODUCT_ID))
+}
+
+/// Opens the first of `nodes` that opens, holding the headset lock.
+pub fn open_nodes(nodes: Vec<PathBuf>) -> Result<Hidpp<crate::hidpp::Hidraw>, ReadError> {
     let mut last = ReadError::NotConnected;
     if nodes.is_empty() {
         return Err(last);
     }
     // Held by the session, so the window and `lhub --pozadina` never talk at the same time.
-    let lock = crate::headset::lock_headset().map_err(|e| ReadError::Other(e.to_string()))?;
+    let lock = crate::headset::lock_headset().map_err(|_| ReadError::Busy)?;
     for n in nodes {
         match crate::hidpp::Hidraw::open(&n) {
             Ok(mut h) => {
@@ -360,6 +369,28 @@ pub fn read_eq<T: HidTransport>(h: &mut Hidpp<T>, bands: usize) -> Result<Vec<i8
 
 pub fn read_sidetone<T: HidTransport>(h: &mut Hidpp<T>) -> Result<u8, HidppError> {
     Ok(h.call(FEATURE_SIDETONE, 0x0, &[])?[0])
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Charge {
+    Discharging,
+    Charging,
+    Full,
+}
+
+/// The charge state, from the measurement function (0) of 0x1F20; `None` for an unknown flag.
+///
+/// The reply is the voltage (two bytes, big-endian) and a flag byte: 0x01 discharging, 0x03
+/// charging, 0x07 full. Source: Linux `drivers/hid/hid-logitech-hidpp.c`,
+/// `hidpp20_map_adc_measurement_1f20`. HeadsetControl (`protocols/hidpp_protocol.hpp`) reads the
+/// same bytes but only tells charging apart, so it reports a full headset as discharging.
+pub fn read_charge<T: HidTransport>(h: &mut Hidpp<T>) -> Result<Option<Charge>, HidppError> {
+    Ok(match h.call(FEATURE_POWER, 0x0, &[])?[2] {
+        0x01 => Some(Charge::Discharging),
+        0x03 => Some(Charge::Charging),
+        0x07 => Some(Charge::Full),
+        _ => None,
+    })
 }
 
 pub fn read_auto_off<T: HidTransport>(h: &mut Hidpp<T>) -> Result<u8, HidppError> {
@@ -609,13 +640,17 @@ pub fn first_copy_path(dir: &Path) -> PathBuf {
 
 pub fn load_first_copy(dir: &Path) -> Result<Option<HeadsetBackup>, String> {
     let path = first_copy_path(dir);
-    match std::fs::read_to_string(&path) {
-        Ok(t) => serde_json::from_str(&t)
-            .map(Some)
-            .map_err(|e| format!("Prva kopija slušalica je oštećena ({}): {e}", path.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("Prva kopija slušalica se ne može pročitati: {e}")),
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("Prva kopija slušalica se ne može pročitati: {e}")),
+    };
+    let b: HeadsetBackup = serde_json::from_str(&text)
+        .map_err(|e| format!("Prva kopija slušalica je oštećena ({}): {e}", path.display()))?;
+    if b.format != COPY_FORMAT {
+        return Err(format!("Prva kopija slušalica ima nepoznat oblik ({}).", b.format));
     }
+    Ok(Some(b))
 }
 
 /// Saves the first headset backup once. An existing copy is never replaced.
@@ -627,7 +662,7 @@ pub fn ensure_first_copy(dir: &Path, s: &G733State) -> Result<Option<PathBuf>, S
         return Err("Stanje slušalica nije pročitano u cijelosti, pa se kopija ne može spremiti.".into());
     }
     let b = HeadsetBackup {
-        format: 1,
+        format: COPY_FORMAT,
         saved_at_unix: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())

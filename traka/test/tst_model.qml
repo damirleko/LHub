@@ -51,6 +51,11 @@ TestCase {
     compare(parse({ updated: now - 181 }), null)
   }
 
+  function test_time_ahead_of_the_clock() {
+    verify(parse({ updated: now + 60 }) !== null)
+    compare(parse({ updated: now + 61 }), null)
+  }
+
   function test_hidden_data() {
     return [
       { tag: "off", over: { state: "off" } },

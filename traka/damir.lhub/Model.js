@@ -2,6 +2,7 @@
 // bar shows. Free of QML imports so the tests can load it on its own.
 
 var STALE_SECONDS = 180
+var AHEAD_SECONDS = 60
 var LOW_PERCENT = 15
 var CRITICAL_PERCENT = 5
 
@@ -15,7 +16,9 @@ function parse(text, nowSeconds) {
   }
   if (!data || data.version !== 1 || data.state !== "on") return null
   if (typeof data.charging !== "boolean" || typeof data.updated !== "number") return null
-  if (nowSeconds - data.updated > STALE_SECONDS) return null
+  // A time well ahead of the clock (it was turned back) would never age out.
+  var age = nowSeconds - data.updated
+  if (age > STALE_SECONDS || age < -AHEAD_SECONDS) return null
 
   var percent = data.percent
   if (percent === null) {

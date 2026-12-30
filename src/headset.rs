@@ -18,7 +18,7 @@ pub const G733_PRODUCT_ID: &str = "0x0ab5";
 pub const LOGITECH_VENDOR_ID: &str = "0x046d";
 
 /// Error text when the other LHub process keeps the headset for longer than `LOCK_WAIT`.
-pub const BUSY: &str = "Slušalice trenutno čita drugi dio LHuba.";
+pub const BUSY: &str = "Slušalice su zauzete. Pokušaj ponovno.";
 /// Longer than one `headsetcontrol` run is allowed to take.
 const LOCK_WAIT: Duration = Duration::from_secs(8);
 
