@@ -260,7 +260,6 @@ pub fn finish_job(ui: &Rc<Ui>, out: &Outcome, status: MouseStatus) {
     take_status(ui, status, true, why);
 }
 
-/// Success: one line that disappears after 4 s. Warnings and errors stay until closed.
 #[cfg(test)]
 pub fn show_test_error(ui: &Rc<Ui>, text: &str) {
     // Nothing written (wrote = false), so no dialog opens.
@@ -278,6 +277,7 @@ pub fn show_test_success(ui: &Rc<Ui>) {
     show_outcome(ui, &Outcome { wrote: true, ..Default::default() }, true);
 }
 
+/// Success: one line that disappears after 4 s. Warnings and errors stay until closed.
 fn show_outcome(ui: &Rc<Ui>, out: &Outcome, restoring: bool) {
     if out.ok() {
         let mut t = if restoring && !out.not_restored.is_empty() {
