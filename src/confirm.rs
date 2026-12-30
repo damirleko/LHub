@@ -335,7 +335,8 @@ pub fn effect_icon(effect: u16) -> &'static str {
 /// the brightness and the speed, each only when it differs and is sent.
 pub fn light_rows(name: &str, now: &Light, copy: &Light) -> Vec<Row> {
     let mut rows = Vec::new();
-    let icon = if name == "Logo" { "logo" } else { "sun" };
+    // No logo icon: the headset has no light in its logo.
+    let icon = "sun";
     if now.effect != copy.effect {
         let (o, n) = (g733::effect_name(now.effect), g733::effect_name(copy.effect));
         rows.push(Row {

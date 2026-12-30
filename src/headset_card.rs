@@ -1,5 +1,5 @@
 //! The "Slušalice" tab (step 4f look, izgled/slusalice.png): the G733 drawing in its lighting
-//! colours, tiles for the strips, the logo and auto power-off on the right, the sidetone at the
+//! colours, tiles for the upper and lower LEDs and auto power-off on the right, the sidetone at the
 //! microphone, the equalizer presets and the 10-band equalizer below. Battery from
 //! headsetcontrol, everything else over HID++ 2.0. "Čisti mikrofon" under the sidetone is a
 //! PipeWire filter on the computer (`lhub::mic`), so it works with the headset off too.
@@ -409,9 +409,9 @@ fn current_light(ui: &Ui, zone: u8) -> Option<Light> {
 }
 
 fn sorted_zones(s: &G733State) -> Vec<g733::Zone> {
-    // Strips first, then logo (as in the picture).
+    // The upper LEDs first, then the lower ones (as in the picture).
     let mut zones = s.zones.clone();
-    zones.sort_by_key(|z| if g733::zone_name(z) == "Trake" { 0 } else { 1 });
+    zones.sort_by_key(g733::zone_place);
     zones
 }
 
@@ -611,9 +611,14 @@ fn render_cards(ui: &Rc<Ui>) {
     let mut sidetone: Option<gtk::Widget> = None;
     if let Some(s) = &shown {
         for z in sorted_zones(s) {
-            let anchor = if g733::zone_name(&z) == "Trake" { (905.0, 1125.0) } else { (1195.0, 1320.0) };
+            // The line ends on the zone's segment of the right earcup.
+            let anchor = match g733::zone_place(&z) {
+                g733::ZonePlace::Upper => Some((905.0, 1125.0)),
+                g733::ZonePlace::Lower => Some((797.0, 1388.0)),
+                g733::ZonePlace::Other(_) => None,
+            };
             if let Some(t) = light_tile(ui, s, &z, &mut up) {
-                tiles_right.push((t.upcast(), Some(anchor)));
+                tiles_right.push((t.upcast(), anchor));
             }
         }
         if let Some(t) = timer_tile(ui, s, &mut up) {
@@ -1007,7 +1012,7 @@ fn tile_box() -> gtk::Box {
     t
 }
 
-/// Strips or logo: colour circle, the four effects, and brightness for breathing/cycling.
+/// Upper or lower LEDs: colour circle, the four effects, and brightness for breathing/cycling.
 fn light_tile(ui: &Rc<Ui>, s: &G733State, z: &g733::Zone, up: &mut Vec<Updater>) -> Option<gtk::Box> {
     let light = s.light(z.index).cloned()?;
     let zi = z.index;

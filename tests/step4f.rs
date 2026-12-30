@@ -61,24 +61,46 @@ fn colour_cycle_is_a_rainbow() {
 }
 
 #[test]
-fn headset_strips_take_zone_1_and_g_zone_0() {
+fn headset_lower_leds_take_zone_0_and_upper_zone_1() {
     let mut f = FakeG733::new();
-    f.zones[0].3 = [0x00, 0xFF, 0x80, 0x00, 0, 0, 0, 0, 0, 0]; // zone 0 (logo), static
+    f.zones[0].3 = [0x00, 0xFF, 0x80, 0x00, 0, 0, 0, 0, 0, 0]; // zone 0 (lower), static
     let s = g733::read_state(&mut Hidpp::new(f)).unwrap();
     let svg = art::headset_svg(Some(&s));
-    let logo = s.light(0).unwrap().color();
-    let strips = s.light(1).unwrap().color();
-    assert!(group(&svg, "zona-logo").contains(&format!("fill=\"{}\"", art::hex(logo))), "{}", group(&svg, "zona-logo"));
-    assert!(group(&svg, "zona-trake").contains(&format!("stroke=\"{}\"", art::hex(strips))));
-    // Black = off; switched off = both off.
+    let lower = art::hex(s.light(0).unwrap().color());
+    let upper = art::hex(s.light(1).unwrap().color());
+    assert_ne!(lower, upper);
+    assert!(group(&svg, "zona-donje").contains(&format!("stroke=\"{lower}\"")), "{}", group(&svg, "zona-donje"));
+    assert!(group(&svg, "zona-gornje").contains(&format!("stroke=\"{upper}\"")), "{}", group(&svg, "zona-gornje"));
+    assert!(has_glow(&svg, "zona-donje") && has_glow(&svg, "zona-gornje"));
+    // The G on the cup has no light: it is never recoloured.
+    assert_eq!(group(&svg, "oznaka-g"), group(art::HEADSET_SVG, "oznaka-g"));
+    assert!(!has_glow(&svg, "oznaka-g"));
+    // Black = off, only that segment; switched off = both off.
     let mut black = s.clone();
     black.lights[0].1 = black.lights[0].1.with_color((0, 0, 0));
     let svg = art::headset_svg(Some(&black));
-    assert!(group(&svg, "zona-logo").contains(art::ZONE_OFF));
-    assert!(!has_glow(&svg, "zona-logo"));
+    assert!(group(&svg, "zona-donje").contains(art::ZONE_OFF));
+    assert!(!has_glow(&svg, "zona-donje"));
+    assert!(has_glow(&svg, "zona-gornje"));
     let svg = art::headset_svg(None);
-    assert!(group(&svg, "zona-trake").contains(&format!("stroke=\"{}\"", art::ZONE_OFF)));
-    assert!(!has_glow(&svg, "zona-trake"));
+    for id in ["zona-gornje", "zona-donje"] {
+        assert!(group(&svg, id).contains(&format!("stroke=\"{}\"", art::ZONE_OFF)), "{id}");
+        assert!(!has_glow(&svg, id), "{id}");
+    }
+}
+
+/// The headset has no light in the logo: its zones are the lower and the upper LEDs.
+#[test]
+fn headset_zones_are_named_by_their_place() {
+    let zone = |index: u8, location: u16| g733::Zone { index, location, effects: vec![] };
+    assert_eq!(g733::zone_name(&zone(0, 0xFF02)), "Donje ledice");
+    assert_eq!(g733::zone_name(&zone(1, 0xFF01)), "Gornje ledice");
+    // By the reported location, not by the order.
+    assert_eq!(g733::zone_name(&zone(0, 0xFF01)), "Gornje ledice");
+    // No known location: by the index.
+    assert_eq!(g733::zone_name(&zone(0, 0)), "Donje ledice");
+    assert_eq!(g733::zone_name(&zone(1, 0)), "Gornje ledice");
+    assert_eq!(g733::zone_name(&zone(2, 0)), "Zona 3");
 }
 
 #[test]
