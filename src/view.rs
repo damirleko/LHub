@@ -10,6 +10,13 @@ use gtk::glib;
 
 use lhub::art::Look;
 
+/// Each row of a drop-down list with its checkmark.
+type CheckRows = Vec<(glib::WeakRef<gtk::ListItem>, gtk::Image)>;
+/// Answers the colour picker: from its title and first colour, the chosen one (`None` = cancel).
+type PickHook = Box<dyn Fn(&str, (u8, u8, u8)) -> Option<(u8, u8, u8)>>;
+/// What a colour circle shows and the colour its picker opens on, shared.
+pub type CircleState = Rc<RefCell<(Look, (u8, u8, u8))>>;
+
 /// A one-line success message over the bottom of the page: it never moves the content and
 /// disappears after 4 seconds.
 pub struct Toast {
@@ -166,7 +173,7 @@ pub fn dropdown(items: &[String], selected: usize, shrink: bool) -> gtk::DropDow
         d.set_factory(Some(&f));
         // The list shows whole texts, with a checkmark right before the current choice
         // (GTK's own checkmark is gone once the list has its own rows).
-        let rows: Rc<RefCell<Vec<(glib::WeakRef<gtk::ListItem>, gtk::Image)>>> = Rc::default();
+        let rows: Rc<RefCell<CheckRows>> = Rc::default();
         let lf = gtk::SignalListItemFactory::new();
         let r = rows.clone();
         lf.connect_setup(move |_, item| {
@@ -337,11 +344,11 @@ pub fn fill_looks(cr: &gtk::cairo::Context, cx: f64, cy: f64, r: f64, looks: &[L
 
 thread_local! {
     /// Tests answer the colour picker themselves (no real picker window opens).
-    static PICK_HOOK: RefCell<Option<Box<dyn Fn(&str, (u8, u8, u8)) -> Option<(u8, u8, u8)>>>> = const { RefCell::new(None) };
+    static PICK_HOOK: RefCell<Option<PickHook>> = const { RefCell::new(None) };
 }
 
 #[cfg(test)]
-pub fn set_pick_hook(f: Option<Box<dyn Fn(&str, (u8, u8, u8)) -> Option<(u8, u8, u8)>>>) {
+pub fn set_pick_hook(f: Option<PickHook>) {
     PICK_HOOK.with(|h| *h.borrow_mut() = f);
 }
 
@@ -372,12 +379,12 @@ pub fn pick_color(w: &impl IsA<gtk::Widget>, title: &str, initial: (u8, u8, u8),
 pub struct ColorCircle {
     pub button: gtk::Button,
     area: gtk::DrawingArea,
-    state: Rc<RefCell<(Look, (u8, u8, u8))>>,
+    state: CircleState,
 }
 
 impl ColorCircle {
     pub fn new(size: i32, title: &str, on_pick: impl Fn((u8, u8, u8)) + 'static) -> Self {
-        let state: Rc<RefCell<(Look, (u8, u8, u8))>> = Rc::new(RefCell::new((Look::Off, (0, 0, 0))));
+        let state: CircleState = Rc::new(RefCell::new((Look::Off, (0, 0, 0))));
         let area = gtk::DrawingArea::new();
         area.set_content_width(size);
         area.set_content_height(size);
@@ -414,7 +421,7 @@ impl ColorCircle {
 
 impl ColorCircle {
     /// What the circle shows, shared (tests read it).
-    pub fn rgb_handle(&self) -> Rc<RefCell<(Look, (u8, u8, u8))>> {
+    pub fn rgb_handle(&self) -> CircleState {
         self.state.clone()
     }
 }

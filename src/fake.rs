@@ -5,7 +5,7 @@
 //! anything is written; the write finishes a little later and only then `IsDirty` turns false.
 //! When the write fails, ratbagd keeps the new values in memory and `IsDirty` stays true.
 //!
-//! Step 4e: the profile and DPI level the mouse really uses (`real`) are kept apart from what
+//! The profile and DPI level the mouse really uses (`real`) are kept apart from what
 //! ratbagd remembers (`IsActive`), with ratbagd 0.18's faults: it never sees G7/G8/G9, it reads
 //! the mouse's profile number (from 1) as an index (from 0) when it starts, and a finished
 //! Commit puts the mouse on the profile and level ratbagd remembers. `FakeMouseHw` answers the
@@ -243,16 +243,6 @@ fn mapping_prop(m: &Mapping) -> PropValue {
     PropValue::Struct(vec![u(t), payload])
 }
 
-fn led_code(m: LedMode) -> u32 {
-    match m {
-        LedMode::Off => 0,
-        LedMode::On => 1,
-        LedMode::Cycle => 2,
-        LedMode::Breathing => 3,
-        LedMode::Unknown(n) => n,
-    }
-}
-
 fn props(items: Vec<(&str, PropValue)>) -> Props {
     items.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
 }
@@ -345,7 +335,7 @@ impl PropertyBus for FakeRatbag {
                 if path == l.path {
                     return Ok(props(vec![
                         ("Index", u(l.index)),
-                        ("Mode", u(led_code(l.mode))),
+                        ("Mode", u(l.mode.code())),
                         ("Modes", PropValue::Array(l.modes.iter().map(|x| u(*x)).collect())),
                         ("Color", PropValue::Struct(vec![u(l.color.0 as u32), u(l.color.1 as u32), u(l.color.2 as u32)])),
                         ("Brightness", u(l.brightness)),

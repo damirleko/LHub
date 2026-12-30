@@ -17,10 +17,7 @@ fn dir(name: &str) -> PathBuf {
 
 fn status(battery: Battery) -> HeadsetStatus {
     HeadsetStatus::Ready(Headset {
-        device: "test".into(),
-        product: "G733".into(),
         capabilities: vec!["battery".into()],
-        readable: vec![],
         battery,
     })
 }

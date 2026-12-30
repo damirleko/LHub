@@ -1,11 +1,11 @@
-//! Step 2: changing the mouse.
+//! Changing the mouse.
 //!
 //! Changes are collected as an edited copy of the mouse. `diff` turns the difference into a list of
 //! write operations; nothing reaches the mouse until `apply_changes` runs (the "Primijeni" button).
 //! `apply_changes` saves the first backup before writing, writes, re-reads and compares.
-//! `restore_first_copy` brings all profiles back from that first backup ("Vrati staro").
+//! `restore_first_copy` brings all profiles back from that first backup ("Vrati prvu kopiju").
 //!
-//! Step 4e: the profile and DPI level the mouse uses are never a collected change. They come
+//! The profile and DPI level the mouse uses are never a collected change. They come
 //! from the mouse itself (`onboard`), switch at once (fn 3 / fn 12) and are protected around
 //! every write: just before Commit ratbagd is told what the mouse really uses (SetActive), and
 //! afterwards the mouse is read again and put back with fn 3, then fn 12, if it moved.
@@ -13,6 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::art::hex;
 use crate::backup;
 use crate::labels;
 use crate::mouse::{self, iface, Dpi, LedMode, MacroEvent, Mapping, Mouse, MouseStatus, PropValue, RatbagBus};
@@ -160,7 +161,7 @@ pub fn diff(from: &Mouse, to: &Mouse) -> Vec<WriteOp> {
                 ops.push(WriteOp::ResolutionDpi { profile, res: tr.index, dpi: tr.dpi.clone() });
             }
         }
-        // The active level is not a collected change (step 4e): it switches at once on the mouse.
+        // The active level is not a collected change: it switches at once on the mouse.
         let def = |rs: &[crate::mouse::Resolution]| rs.iter().find(|r| r.default).map(|r| r.index);
         if let Some(d) = def(&tp.resolutions) {
             if def(&fp.resolutions) != Some(d) {
@@ -265,10 +266,6 @@ pub fn simulate(m: &Mouse, ops: &[WriteOp]) -> Mouse {
         }
     }
     m
-}
-
-fn hex(c: (u8, u8, u8)) -> String {
-    format!("#{:02X}{:02X}{:02X}", c.0, c.1, c.2)
 }
 
 /// Human-readable "what: old → new" for an operation, with `from` as the old state.
@@ -456,7 +453,7 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
             if before == Some(l) {
                 continue;
             }
-            let code = led_mode_code(l.mode);
+            let code = l.mode.code();
             if !l.modes.is_empty() && !l.modes.contains(&code) {
                 errs.push(format!("{t}: {} ne podržava način „{}”.", labels::g502_led_name(l.index), labels::led_mode_text(l.mode)));
             }
@@ -586,16 +583,6 @@ fn mapping_value(m: &Mapping) -> Option<PropValue> {
     Some(PropValue::Struct(vec![PropValue::U32(t), PropValue::Variant(Box::new(payload))]))
 }
 
-fn led_mode_code(m: LedMode) -> u32 {
-    match m {
-        LedMode::Off => 0,
-        LedMode::On => 1,
-        LedMode::Cycle => 2,
-        LedMode::Breathing => 3,
-        LedMode::Unknown(n) => n,
-    }
-}
-
 /// Waiting times around a write.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
@@ -650,13 +637,6 @@ pub fn wait_until_written(bus: &dyn RatbagBus, target: &Mouse, timing: Timing) -
         }
         std::thread::sleep(timing.dirty_poll);
     }
-}
-
-/// Writes `ops` using the object paths of `target` (a fresh read), commits and waits until
-/// ratbagd confirms the write (IsDirty false on every profile).
-pub fn apply_ops(bus: &dyn RatbagBus, target: &Mouse, ops: &[WriteOp], timing: Timing) -> Result<(), String> {
-    send_ops(bus, target, ops)?;
-    commit(bus, target, timing)
 }
 
 /// Commit, then wait until ratbagd confirms the write.
@@ -716,7 +696,7 @@ pub fn send_ops(bus: &dyn RatbagBus, target: &Mouse, ops: &[WriteOp]) -> Result<
                 bus.set_property(&path, iface::BUTTON, "Mapping", v).map_err(err)?
             }
             WriteOp::LedMode { led, mode, .. } => bus
-                .set_property(&led_path(*led)?, iface::LED, "Mode", PropValue::U32(led_mode_code(*mode)))
+                .set_property(&led_path(*led)?, iface::LED, "Mode", PropValue::U32(mode.code()))
                 .map_err(err)?,
             WriteOp::LedColor { led, color, .. } => bus
                 .set_property(
@@ -1000,7 +980,7 @@ pub fn apply_changes(
     out
 }
 
-/// "Vrati staro": brings every profile back from the first backup, except the active profile
+/// "Vrati prvu kopiju": brings every profile back from the first backup, except the active profile
 /// and level (the copy recorded them from ratbagd's wrong data). The copy file is not changed.
 pub fn restore_first_copy(bus: &dyn RatbagBus, live: Option<&mut dyn LiveMouse>, backup_dir: &Path, timing: Timing) -> Outcome {
     let mut out = Outcome::default();

@@ -1,4 +1,4 @@
-//! Step 4h: the confirmation window of izgled/potvrda.png, shared by "Primijeni" (mouse) and
+//! The confirmation window of izgled/potvrda.png, shared by "Primijeni" (mouse) and
 //! "Vrati prvu kopiju" (mouse and headset), and the same style for messages (a failed write…).
 //!
 //! On top: the profile circle in its current lighting → the device (one circle and list per

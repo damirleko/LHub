@@ -1,8 +1,7 @@
 //! Mouse backend: reads the G502 HERO state from ratbagd over D-Bus.
 //!
-//! Step 1 is read-only: this module only calls `org.freedesktop.DBus.Properties.GetAll`.
-//! It never calls `Commit`, `SetActive`, `SetDefault` or `Properties.Set`.
-//! Writing (step 2) will be added behind a separate trait so the read path stays simple.
+//! Reading only calls `org.freedesktop.DBus.Properties.GetAll`. `Commit`, `SetActive` and
+//! `Properties.Set` are behind a separate trait (`RatbagBus`), so the read path stays simple.
 
 use std::collections::HashMap;
 
@@ -168,6 +167,19 @@ pub enum LedMode {
     Cycle,
     Breathing,
     Unknown(u32),
+}
+
+impl LedMode {
+    /// ratbagd's number of this mode.
+    pub fn code(self) -> u32 {
+        match self {
+            LedMode::Off => 0,
+            LedMode::On => 1,
+            LedMode::Cycle => 2,
+            LedMode::Breathing => 3,
+            LedMode::Unknown(n) => n,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -516,7 +528,7 @@ fn convert(v: &zbus::zvariant::Value) -> PropValue {
 }
 
 // ---------------------------------------------------------------------------
-// Writing (step 2)
+// Writing
 // ---------------------------------------------------------------------------
 
 /// Write access to ratbagd. Only used by `edit::apply_*`, never by the read path.
