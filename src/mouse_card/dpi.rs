@@ -19,7 +19,7 @@ use crate::view::{self, set_class, text_label, BLUE, WHITE};
 use crate::Ui;
 
 use super::live::{switch_job, LiveState};
-use super::{centred_text, refresh, shown, syncing, with_edit, CTL};
+use super::{centred_text, refresh, shown, syncing, with_edit, CONTROLS};
 
 /// DPI scale: room left and right of the track, smallest distance between two dots (so their
 /// numbers never overlap and each can be picked), height.
@@ -101,7 +101,7 @@ fn dot_xs(m: &DpiModel, w: f64) -> Vec<f64> {
     art::spread(&raw, DPI_GAP, x0, x1)
 }
 
-pub(super) struct DpiCtl {
+pub(super) struct DpiControls {
     area: gtk::DrawingArea,
     model: Rc<RefCell<DpiModel>>,
     now: gtk::Box,
@@ -116,7 +116,7 @@ pub(super) struct DpiCtl {
 
 /// The DPI card: "gauge" (what the mouse uses now in its tooltip), the scale, and under it the
 /// open level's exact value, "aktivna", "zadana", "isključi" and "+".
-pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) {
+pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiControls>) {
     let card = gtk::Box::new(gtk::Orientation::Vertical, 6);
     card.add_css_class("card");
     card.add_css_class("dpicard");
@@ -168,7 +168,7 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
         unlock_b.set_halign(gtk::Align::Start);
         card.append(&unlock_b);
     }
-    (card, Some(DpiCtl { area, model, now, now_warn, spin, act, def, off, unlock: unlock_b, plus }))
+    (card, Some(DpiControls { area, model, now, now_warn, spin, act, def, off, unlock: unlock_b, plus }))
 }
 
 /// The scale: a click on a dot opens its level, dragging and the arrows change it.
@@ -477,7 +477,7 @@ fn drag_level_to(ui: &Rc<Ui>, pi: u32, ri: u32, x: f64, w: f64) {
     if locked(ui, pi, ri) {
         return;
     }
-    let model = CTL.with(|c| c.borrow().as_ref().and_then(|c| c.dpi.as_ref().map(|d| d.model.borrow().clone())));
+    let model = CONTROLS.with(|c| c.borrow().as_ref().and_then(|c| c.dpi.as_ref().map(|d| d.model.borrow().clone())));
     let Some(model) = model else { return };
     let (min, max) = model.range();
     let frac = ((x - DPI_PAD) / (w - 2.0 * DPI_PAD).max(1.0)).clamp(0.0, 1.0);
@@ -519,7 +519,7 @@ fn open_neighbour(ui: &Rc<Ui>, next: bool) {
     }
 }
 
-pub(super) fn fill_dpi(ui: &Rc<Ui>, c: &DpiCtl, base: &Mouse, p: &Profile, live: &LiveState) {
+pub(super) fn fill_dpi(ui: &Rc<Ui>, c: &DpiControls, base: &Mouse, p: &Profile, live: &LiveState) {
     let pi = p.index;
     let used = live.live();
     let mouse_uses_this = used.map(|l| l.profile) == Some(pi);
@@ -653,7 +653,7 @@ pub(super) fn fill_dpi(ui: &Rc<Ui>, c: &DpiCtl, base: &Mouse, p: &Profile, live:
 /// The DPI scale as drawn: model and the x of every dot (at the scale's real width).
 #[cfg(test)]
 pub fn dpi_scale(_ui: &Rc<Ui>) -> Option<(DpiModel, Vec<f64>, f64)> {
-    CTL.with(|c| {
+    CONTROLS.with(|c| {
         let c = c.borrow();
         let d = c.as_ref()?.dpi.as_ref()?;
         let m = d.model.borrow().clone();
@@ -673,7 +673,7 @@ pub fn press_and_drag_dpi(ui: &Rc<Ui>, x: f64, to: f64) {
         ui.open_level.set(Some(idx));
         refresh(ui);
     }
-    let pi = CTL.with(|c| c.borrow().as_ref().map(|c| c.profile)).unwrap_or(0);
+    let pi = CONTROLS.with(|c| c.borrow().as_ref().map(|c| c.profile)).unwrap_or(0);
     if (to - x).abs() >= 2.0 {
         drag_level_to(ui, pi, idx, xs[i] + (to - x), w);
     }

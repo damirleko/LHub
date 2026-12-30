@@ -19,7 +19,7 @@ use crate::Ui;
 
 use super::{refresh, with_edit};
 #[cfg(test)]
-use super::CTL;
+use super::CONTROLS;
 
 /// Last entry of every button list: catch any key or combination.
 const OTHER_KEY: &str = "Druga tipka…";
@@ -33,7 +33,7 @@ const MIN_SCALE: f64 = 0.16;
 const MAX_SCALE: f64 = 0.42;
 
 /// One button tile: a menu button with the action's icon (or short text) and its list.
-pub(super) struct TileCtl {
+pub(super) struct TileControls {
     pub(super) button: u32,
     pub(super) menu: gtk::MenuButton,
     pub(super) icon: gtk::DrawingArea,
@@ -135,7 +135,7 @@ fn set_group_open(row: &gtk::ListBoxRow, open: bool) {
 struct ActionList {
     pop: gtk::Popover,
     list: gtk::ListBox,
-    /// Each action and its checkmark, as in `TileCtl`.
+    /// Each action and its checkmark, as in `TileControls`.
     rows: Vec<(Option<Mapping>, gtk::Widget)>,
     /// What each row of the list does, in order.
     kinds: Vec<RowKind>,
@@ -216,7 +216,7 @@ fn focus_current(pop: &gtk::Popover, list: &gtk::ListBox) {
 }
 
 /// A tile for one mouse button: icon of its action (or short text), list of actions on click.
-pub(super) fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Mapping]) -> TileCtl {
+pub(super) fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Mapping]) -> TileControls {
     let menu = gtk::MenuButton::new();
     menu.add_css_class("tile");
     view::key(&menu, &format!("btn-{}", b.index));
@@ -268,7 +268,7 @@ pub(super) fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Map
             }
         }
     });
-    TileCtl { button: b.index, menu, icon, icon_name: RefCell::new("off".into()), text, rows }
+    TileControls { button: b.index, menu, icon, icon_name: RefCell::new("off".into()), text, rows }
 }
 
 /// Where everything around the drawing goes for a stage `w`×`h` px.
@@ -320,7 +320,7 @@ enum Place {
 }
 
 /// The mouse drawing with the tiles around it and lines to their buttons (wide window).
-pub(super) fn build_stage(tiles: &[TileCtl], drawing: Rc<svg::Drawing>) -> (gtk::Overlay, gtk::DrawingArea) {
+pub(super) fn build_stage(tiles: &[TileControls], drawing: Rc<svg::Drawing>) -> (gtk::Overlay, gtk::DrawingArea) {
     let area = gtk::DrawingArea::new();
     area.set_hexpand(true);
     area.set_vexpand(true);
@@ -415,7 +415,7 @@ pub(super) fn build_stage(tiles: &[TileCtl], drawing: Rc<svg::Drawing>) -> (gtk:
 }
 
 /// Narrow window: the buttons as a grid of icons, each with its short name.
-pub(super) fn button_grid(tiles: &[TileCtl]) -> gtk::FlowBox {
+pub(super) fn button_grid(tiles: &[TileControls]) -> gtk::FlowBox {
     let fb = gtk::FlowBox::new();
     fb.set_widget_name("buttons");
     fb.set_homogeneous(true);
@@ -502,7 +502,7 @@ fn capture_key(ui: &Rc<Ui>, pi: u32, bi: u32) {
 /// Scale of the drawing at the stage's real size (`None` without drawing).
 #[cfg(test)]
 pub fn stage_scale(_ui: &Rc<Ui>) -> Option<f64> {
-    CTL.with(|c| {
+    CONTROLS.with(|c| {
         let c = c.borrow();
         let a = c.as_ref()?.stage.as_ref()?;
         Some(stage_geom(a.width() as f64, a.height() as f64).s)

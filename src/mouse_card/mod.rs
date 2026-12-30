@@ -42,13 +42,13 @@ pub use live::set_live;
 #[cfg(test)]
 pub use write::{finish_job, on_apply, on_discard, show_test_error, show_test_failed_write, show_test_success};
 
-use buttons::{action_options, build_stage, build_tile, button_grid, tile_tip, TileCtl};
-use dpi::{build_dpi, fill_dpi, DpiCtl};
-use light::{build_light, fill_light, LightCtl, LED};
+use buttons::{action_options, build_stage, build_tile, button_grid, tile_tip, TileControls};
+use dpi::{build_dpi, fill_dpi, DpiControls};
+use light::{build_light, fill_light, LightControls, LED};
 
 thread_local! {
     /// The controls of the shown profile, so values change in place instead of a rebuild.
-    static CTL: RefCell<Option<Ctl>> = const { RefCell::new(None) };
+    static CONTROLS: RefCell<Option<Controls>> = const { RefCell::new(None) };
     /// True while values are put into controls: their signals must not edit anything.
     static SYNCING: Cell<bool> = const { Cell::new(false) };
     static BUILDS: Cell<u32> = const { Cell::new(0) };
@@ -79,16 +79,16 @@ pub struct CircleInfo {
     pub live: bool,
 }
 
-struct Ctl {
+struct Controls {
     profile: u32,
     circles: Vec<gtk::Button>,
     circle_info: Rc<RefCell<Vec<CircleInfo>>>,
     drawing: Rc<svg::Drawing>,
     stage: Option<gtk::DrawingArea>,
-    tiles: Vec<TileCtl>,
+    tiles: Vec<TileControls>,
     rate: Option<(gtk::DropDown, Vec<u32>)>,
-    dpi: Option<DpiCtl>,
-    light: Option<LightCtl>,
+    dpi: Option<DpiControls>,
+    light: Option<LightControls>,
 }
 
 /// The "Miš" tab's lasting parts. The content is built for the shown profile.
@@ -248,7 +248,7 @@ fn with_edit(ui: &Rc<Ui>, f: impl FnOnce(&mut Mouse)) {
 }
 
 fn shown(ui: &Ui) -> Option<Profile> {
-    let pi = CTL.with(|c| c.borrow().as_ref().map(|c| c.profile))?;
+    let pi = CONTROLS.with(|c| c.borrow().as_ref().map(|c| c.profile))?;
     ui.edited.borrow().as_ref()?.profile(pi).cloned()
 }
 
@@ -273,7 +273,7 @@ pub fn render_mouse(ui: &Rc<Ui>) {
 
 fn render_cards(ui: &Rc<Ui>) {
     BUILDS.with(|b| b.set(b.get() + 1));
-    CTL.with(|d| *d.borrow_mut() = None);
+    CONTROLS.with(|c| *c.borrow_mut() = None);
     let v = &ui.mouse;
     v.clear_all();
     // Narrow: the switch button goes to the right end of its row.
@@ -301,12 +301,12 @@ fn render_cards(ui: &Rc<Ui>) {
     if !p.leds.iter().any(|l| l.index == LED.with(|l| l.get())) {
         LED.with(|l| l.set(p.leds.first().map(|l| l.index).unwrap_or(0)));
     }
-    let ctl = build_content(ui, &m, &p);
-    CTL.with(|d| *d.borrow_mut() = Some(ctl));
+    let controls = build_content(ui, &m, &p);
+    CONTROLS.with(|c| *c.borrow_mut() = Some(controls));
     refresh(ui);
 }
 
-fn build_content(ui: &Rc<Ui>, m: &Mouse, p: &Profile) -> Ctl {
+fn build_content(ui: &Rc<Ui>, m: &Mouse, p: &Profile) -> Controls {
     let wide = ui.wide.get();
     let v = &ui.mouse;
     let pi = p.index;
@@ -380,7 +380,7 @@ fn build_content(ui: &Rc<Ui>, m: &Mouse, p: &Profile) -> Ctl {
         v.content.append(&row);
     }
 
-    Ctl { profile: pi, circles, circle_info, drawing, stage, tiles, rate, dpi, light }
+    Controls { profile: pi, circles, circle_info, drawing, stage, tiles, rate, dpi, light }
 }
 
 /// A round button in the profile's lighting colours with its number.
@@ -492,24 +492,24 @@ pub fn refresh(ui: &Rc<Ui>) {
         update_actions(ui);
         return;
     };
-    CTL.with(|d| {
-        let d = d.borrow();
-        let Some(c) = d.as_ref() else { return };
-        let Some(p) = m.profile(c.profile) else { return };
+    CONTROLS.with(|c| {
+        let c = c.borrow();
+        let Some(controls) = c.as_ref() else { return };
+        let Some(p) = m.profile(controls.profile) else { return };
         SYNCING.with(|s| s.set(true));
-        fill(ui, c, &base, &m, p, &live);
+        fill_controls(ui, controls, &base, &m, p, &live);
         SYNCING.with(|s| s.set(false));
     });
     update_actions(ui);
 }
 
-fn fill(ui: &Rc<Ui>, c: &Ctl, base: &Mouse, m: &Mouse, p: &Profile, live: &LiveState) {
+fn fill_controls(ui: &Rc<Ui>, controls: &Controls, base: &Mouse, m: &Mouse, p: &Profile, live: &LiveState) {
     let pi = p.index;
     let used = live.live();
     let busy = ui.busy.get();
 
     // Profile circles.
-    *c.circle_info.borrow_mut() = m
+    *controls.circle_info.borrow_mut() = m
         .profiles
         .iter()
         .map(|x| CircleInfo {
@@ -519,7 +519,7 @@ fn fill(ui: &Rc<Ui>, c: &Ctl, base: &Mouse, m: &Mouse, p: &Profile, live: &LiveS
             live: used.map(|l| l.profile) == Some(x.index),
         })
         .collect();
-    for (b, info) in c.circles.iter().zip(c.circle_info.borrow().iter()) {
+    for (b, info) in controls.circles.iter().zip(controls.circle_info.borrow().iter()) {
         let mut t = labels::profile_title(info.index);
         if info.live {
             t.push_str(", miš ga sada koristi");
@@ -534,14 +534,14 @@ fn fill(ui: &Rc<Ui>, c: &Ctl, base: &Mouse, m: &Mouse, p: &Profile, live: &LiveS
     }
 
     // The drawing in the profile's colours.
-    if c.drawing.set(art::mouse_svg(Some(p))) {
-        if let Some(s) = &c.stage {
+    if controls.drawing.set(art::mouse_svg(Some(p))) {
+        if let Some(s) = &controls.stage {
             s.queue_draw();
         }
     }
 
     // Tiles: icon of the action, or short text.
-    for t in &c.tiles {
+    for t in &controls.tiles {
         let Some(b) = p.button(t.button) else { continue };
         match art::action_icon(&b.mapping) {
             Some(n) => {
@@ -571,10 +571,10 @@ fn fill(ui: &Rc<Ui>, c: &Ctl, base: &Mouse, m: &Mouse, p: &Profile, live: &LiveS
     }
 
     // Report rate.
-    if let Some((d, _)) = &c.rate {
+    if let Some((d, _)) = &controls.rate {
         d.set_sensitive(!busy);
     }
-    if let (Some((d, values)), Some(rate)) = (&c.rate, p.report_rate) {
+    if let (Some((d, values)), Some(rate)) = (&controls.rate, p.report_rate) {
         if let Some(pos) = values.iter().position(|v| *v == rate) {
             if d.selected() != pos as u32 {
                 d.set_selected(pos as u32);
@@ -583,10 +583,10 @@ fn fill(ui: &Rc<Ui>, c: &Ctl, base: &Mouse, m: &Mouse, p: &Profile, live: &LiveS
         set_tip(d, &format!("Brzina javljanja: {rate} Hz"));
     }
 
-    if let Some(d) = &c.dpi {
+    if let Some(d) = &controls.dpi {
         fill_dpi(ui, d, base, p, live);
     }
-    if let Some(l) = &c.light {
+    if let Some(l) = &controls.light {
         fill_light(l, p, busy);
     }
 }
@@ -651,5 +651,5 @@ fn render_problem(ui: &Rc<Ui>, status: MouseStatus) {
 /// The profile circles as they are drawn.
 #[cfg(test)]
 pub fn circles(_ui: &Rc<Ui>) -> Vec<CircleInfo> {
-    CTL.with(|c| c.borrow().as_ref().map(|c| c.circle_info.borrow().clone()).unwrap_or_default())
+    CONTROLS.with(|c| c.borrow().as_ref().map(|c| c.circle_info.borrow().clone()).unwrap_or_default())
 }

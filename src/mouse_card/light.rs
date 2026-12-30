@@ -24,7 +24,7 @@ thread_local! {
     static LED_OPEN: Cell<bool> = const { Cell::new(false) };
 }
 
-pub(super) struct LightCtl {
+pub(super) struct LightControls {
     zones: Vec<(u32, gtk::Button, gtk::DrawingArea)>,
     looks: Rc<RefCell<Vec<(u32, Look, bool)>>>,
     effects: Vec<(LedMode, gtk::Button)>,
@@ -62,7 +62,7 @@ fn zone_clicked(ui: &Rc<Ui>, b: &gtk::Button, pi: u32, li: u32) {
 }
 
 /// The two zone circles, the four effects of the picked zone, and its colour and brightness.
-pub(super) fn build_light(ui: &Rc<Ui>, p: &Profile, wide: bool) -> (gtk::Box, Option<LightCtl>) {
+pub(super) fn build_light(ui: &Rc<Ui>, p: &Profile, wide: bool) -> (gtk::Box, Option<LightControls>) {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     row.set_widget_name("light");
     if p.leds.is_empty() {
@@ -157,7 +157,7 @@ pub(super) fn build_light(ui: &Rc<Ui>, p: &Profile, wide: bool) -> (gtk::Box, Op
     detail.append(&bright_row);
     if wide {
         row.append(&detail);
-        (row, Some(LightCtl { zones, looks, effects, detail, bright, bright_row }))
+        (row, Some(LightControls { zones, looks, effects, detail, bright, bright_row }))
     } else {
         // Narrow: zones and effects in one row, colour and brightness under them.
         let outer = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -165,11 +165,11 @@ pub(super) fn build_light(ui: &Rc<Ui>, p: &Profile, wide: bool) -> (gtk::Box, Op
         row.set_widget_name("");
         outer.append(&row);
         outer.append(&detail);
-        (outer, Some(LightCtl { zones, looks, effects, detail, bright, bright_row }))
+        (outer, Some(LightControls { zones, looks, effects, detail, bright, bright_row }))
     }
 }
 
-pub(super) fn fill_light(c: &LightCtl, p: &Profile, busy: bool) {
+pub(super) fn fill_light(c: &LightControls, p: &Profile, busy: bool) {
     let li = LED.with(|l| l.get());
     let open = LED_OPEN.with(|o| o.get());
     *c.looks.borrow_mut() = p.leds.iter().map(|l| (l.index, art::led_look(l), l.index == li)).collect();
