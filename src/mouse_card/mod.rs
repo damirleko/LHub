@@ -112,6 +112,27 @@ pub struct MouseView {
     pub discard: gtk::Button,
 }
 
+/// The cross and the check mark with its number, in their row.
+fn action_buttons(discard_tip: &str, number: &str) -> (gtk::Box, gtk::Button, gtk::Button, gtk::Label) {
+    let discard = svg::icon_button("x", 22, discard_tip);
+    discard.add_css_class("big");
+    let apply = gtk::Button::new();
+    let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    inner.set_halign(gtk::Align::Center);
+    inner.append(&svg::icon("check", 24));
+    let count = gtk::Label::new(Some(number));
+    count.add_css_class("count");
+    inner.append(&count);
+    apply.set_child(Some(&inner));
+    for c in ["ib", "big", "primaryi"] {
+        apply.add_css_class(c);
+    }
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    row.append(&discard);
+    row.append(&apply);
+    (row, discard, apply, count)
+}
+
 impl MouseView {
     pub fn new() -> Self {
         let top = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -150,49 +171,20 @@ impl MouseView {
         top.append(&problem_frame);
         top.append(&content);
 
-        let discard = svg::icon_button("x", 22, "Odbaci promjene");
-        discard.add_css_class("big");
+        let (actions, discard, apply, apply_count) = action_buttons("Odbaci promjene", "0");
         view::key(&discard, "discard");
-        let apply = gtk::Button::new();
-        let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        inner.set_halign(gtk::Align::Center);
-        inner.append(&svg::icon("check", 24));
-        let apply_count = gtk::Label::new(Some("0"));
-        apply_count.add_css_class("count");
-        inner.append(&apply_count);
-        apply.set_child(Some(&inner));
-        apply.add_css_class("ib");
-        apply.add_css_class("big");
-        apply.add_css_class("primaryi");
         view::key(&apply, "apply");
-        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         actions.set_halign(gtk::Align::End);
         actions.set_valign(gtk::Align::Center);
-        actions.append(&discard);
-        actions.append(&apply);
         actions.set_visible(false);
         // The same buttons, never seen: they keep the place, so the cross and the check mark
         // appearing never change the row's height or move anything.
-        let ghost = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        let g1 = svg::icon_button("x", 22, "");
-        g1.add_css_class("big");
-        let g2 = gtk::Button::new();
-        let gi = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        gi.append(&svg::icon("check", 24));
-        let gl = gtk::Label::new(Some("00"));
-        gl.add_css_class("count");
-        gi.append(&gl);
-        g2.set_child(Some(&gi));
-        for c in ["ib", "big", "primaryi"] {
-            g2.add_css_class(c);
-        }
-        ghost.append(&g1);
-        ghost.append(&g2);
+        let (ghost, ghost_discard, ghost_apply, _) = action_buttons("", "00");
         ghost.set_opacity(0.0);
         ghost.set_can_target(false);
         ghost.set_can_focus(false);
-        g1.set_focusable(false);
-        g2.set_focusable(false);
+        ghost_discard.set_focusable(false);
+        ghost_apply.set_focusable(false);
         ghost.update_state(&[gtk::accessible::State::Hidden(true)]);
         let actions_slot = gtk::Overlay::new();
         actions_slot.set_child(Some(&ghost));
