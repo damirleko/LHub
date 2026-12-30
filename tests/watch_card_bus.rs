@@ -86,6 +86,18 @@ fn the_card_carries_the_agreed_hints() {
     assert_eq!(title, "G733: puni se");
     assert_eq!(text(&hints, "x-lhub-headset"), serde_json::json!({"percent": null, "charging": true}));
 
+    for (muted, want) in [(true, "Mikrofon ugašen"), (false, "Mikrofon uključen")] {
+        let (app, icon, title, body, hints) = send(Notice::Mic { muted });
+        assert_eq!((app.as_str(), icon.as_str()), ("LHub", "io.github.damirleko.LHub"));
+        assert_eq!((title.as_str(), body.as_str()), (want, ""));
+        assert_eq!(hints.len(), 3);
+        // A string holding JSON, as the shell reads it.
+        assert_eq!(text(&hints, "x-lhub-mic"), serde_json::json!({ "muted": muted }));
+        assert!(bool::try_from(&hints["transient"]).unwrap());
+        let argv: Vec<String> = serde_json::from_value(text(&hints, "omarchy-exec-argv")).unwrap();
+        assert_eq!(argv[1..], ["--tab", "slusalice"]);
+    }
+
     // The other notices stay as they were.
     let (.., title, body, hints) = send(Notice::Low(12));
     assert_eq!((title.as_str(), body.as_str()), ("Slušalice: još 12 %", "Priključi punjač"));
