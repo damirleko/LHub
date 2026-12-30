@@ -126,7 +126,7 @@ pub fn mouse_svg(p: Option<&Profile>) -> String {
     recolor(&s, "zona-crtice", "fill", look(MOUSE_DASHES_LED))
 }
 
-/// The headset drawing: the upper and the lower segment of each strip in the colour of their
+/// The headset drawing: the upper and the lower part of each light line in the colour of their
 /// zone; the "G" is only a mark, the headset has no light there. Switched off (`state` None):
 /// both zones off.
 pub fn headset_svg(state: Option<&G733State>) -> String {

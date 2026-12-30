@@ -598,7 +598,7 @@ fn render_cards(ui: &Rc<Ui>) {
     let mut sidetone: Option<gtk::Widget> = None;
     if let Some(s) = &shown {
         for z in sorted_zones(s) {
-            // The line ends on the zone's segment of the right earcup.
+            // The line ends on the zone's end of the light line on the right earcup.
             let anchor = match g733::zone_place(&z) {
                 g733::ZonePlace::Upper => Some((905.0, 1125.0)),
                 g733::ZonePlace::Lower => Some((797.0, 1388.0)),
