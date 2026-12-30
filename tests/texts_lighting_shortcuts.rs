@@ -3,7 +3,7 @@
 
 mod common;
 
-use lhub::edit;
+use lhub::edit::{self, WriteOp};
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::keys::{self, Captured, Mods};
 use lhub::labels;
@@ -135,4 +135,24 @@ fn captured_combo_is_written_as_macro_and_reads_back() {
     assert!(out.ok(), "{out:?}");
     assert!(bus.writes().iter().any(|w| w.contains("Mapping type=4")), "{:?}", bus.writes());
     assert_eq!(read(&bus).profiles[0].buttons[6].mapping, action);
+}
+
+/// From colour cycling (its stored colour is black) to "Stalno": the light must not go out.
+#[test]
+fn steady_after_cycle_is_not_black() {
+    let mut led = sample_g502().profiles[0].leds[0].clone();
+    edit::set_led_mode(&mut led, LedMode::On);
+    assert_ne!(led.color, (0, 0, 0));
+}
+
+/// There and back again is no change.
+#[test]
+fn effect_there_and_back_is_no_change() {
+    let mut base = sample_g502();
+    base.profiles[3].leds[0].brightness = 0; // as the real mouse reports in "Stalno"
+    let mut e = base.clone();
+    edit::set_led_mode(&mut e.profiles[3].leds[0], LedMode::Breathing);
+    edit::set_led_mode(&mut e.profiles[3].leds[0], LedMode::On);
+    let ops: Vec<WriteOp> = edit::diff(&base, &e);
+    assert!(ops.is_empty(), "{ops:?}");
 }

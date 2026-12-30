@@ -5,7 +5,7 @@ mod common;
 use lhub::edit;
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::levels;
-use lhub::mouse::{self, Mouse};
+use lhub::mouse::{self, Dpi, Mouse};
 use lhub::onboard::{self, HidppMouse};
 
 use common::{read, temp_dir, NOW};
@@ -159,4 +159,48 @@ fn tile_labels() {
     assert_eq!(levels::tags(&p2[2]), vec!["zadana"]);
     assert_eq!(levels::tags(&p2[4]), vec!["isključena"]);
     assert_eq!(levels::tags(&m.profiles[0].resolutions[1]), vec!["aktivna", "zadana"]);
+}
+
+/// ratbagd refuses to switch off the level it remembers as active, also in a profile the mouse
+/// does not use.
+#[test]
+fn level_ratbagd_remembers_can_be_switched_off() {
+    let dir = temp_dir("active-off");
+    let bus = FakeRatbag::new(sample_g502()).with_real(3, 1);
+    let mut hw = HidppMouse::new(bus.hw());
+    let base = read(&bus);
+    let mut e = base.clone();
+    e.profiles[1].resolutions[1].disabled = true; // 800: active for ratbagd, not the default
+    let out = edit::apply_changes(&bus, Some(&mut hw), &dir, &base, &e, NOW);
+    assert!(out.ok(), "{:?} {:?}", out.error, out.mismatches);
+    assert!(bus.committed.borrow().profiles[1].resolutions[1].disabled);
+    assert_eq!(bus.real_now(), (3, 1), "the mouse stays where it was");
+}
+
+/// A level whose own value cannot come back must not be switched on at 100 DPI.
+#[test]
+fn restore_does_not_enable_a_level_at_100_dpi() {
+    let copy = sample_g502();
+    let mut now = copy.clone();
+    now.profiles[3].resolutions[1].disabled = true;
+    now.profiles[3].resolutions[1].dpi = Dpi::Single(100);
+    let (ops, _) = edit::restore_plan(&now, &copy);
+    let end = edit::simulate(&now, &ops);
+    let r = &end.profiles[3].resolutions[1];
+    assert!(r.disabled || r.dpi != Dpi::Single(100), "level 2 of profile 4 is on at 100 DPI");
+}
+
+/// The default level that cannot go back because its level stays off is said, not kept quiet.
+#[test]
+fn restore_says_that_the_default_stays() {
+    let copy = sample_g502();
+    let mut now = copy.clone();
+    let r = &mut now.profiles[3].resolutions;
+    r[0].disabled = true;
+    r[0].default = false;
+    r[0].dpi = Dpi::Single(100);
+    r[1].default = true;
+    let (ops, lost) = edit::restore_plan(&now, &copy);
+    assert!(ops.is_empty(), "{ops:?}");
+    assert!(lost.iter().any(|l| l == "Profil 4 · Zadana DPI razina: ostaje razina 2, jer razina 1 ostaje isključena."), "{lost:?}");
 }

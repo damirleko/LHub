@@ -382,3 +382,60 @@ fn a_first_copy_of_another_format_is_refused() {
     let out = g733::apply(&mut h, &d, &Change::Sidetone(30));
     assert!(!out.ok() && h.transport.sidetone == 25, "{out:?}");
 }
+
+/// Lighting that could not be read must not become an incomplete first copy: that copy is never
+/// made again, so the original lighting would be lost.
+#[test]
+fn first_copy_is_not_saved_without_lighting() {
+    let dir = temp_dir("copy");
+    let mut f = FakeG733::new();
+    f.faults.error_on = vec![FEATURE_LEDS];
+    let mut h = Hidpp::new(f);
+    g733::apply(&mut h, &dir, &Change::Sidetone(25));
+    let copy = g733::load_first_copy(&dir).unwrap();
+    assert!(copy.is_none_or(|c| !c.state.lights.is_empty()), "the first copy has no lighting");
+}
+
+/// A first copy without lighting (made before this was checked) stops a change of the lighting,
+/// not the other changes.
+#[test]
+fn copy_without_lighting_stops_only_lighting() {
+    let dir = temp_dir("old-copy");
+    let mut h = Hidpp::new(FakeG733::new());
+    assert!(g733::apply(&mut h, &dir, &Change::Sidetone(25)).ok());
+    let mut b = g733::load_first_copy(&dir).unwrap().unwrap();
+    b.state.zones.clear();
+    b.state.lights.clear();
+    std::fs::write(g733::first_copy_path(&dir), serde_json::to_string(&b).unwrap()).unwrap();
+
+    let before = g733::read_state(&mut h).unwrap();
+    let light = before.light(0).unwrap().with_color((9, 9, 9));
+    let out = g733::apply(&mut h, &dir, &Change::Light { zone: 0, light, persist: false });
+    assert!(out.error.is_some_and(|e| e.contains("nema ovu postavku")));
+    assert_eq!(g733::read_state(&mut h).unwrap().lights, before.lights, "nothing written");
+    assert!(g733::apply(&mut h, &dir, &Change::Sidetone(30)).ok());
+}
+
+/// One part that cannot be read now must not stop the others from coming back.
+#[test]
+fn restore_goes_on_past_an_unreadable_part() {
+    let dir = temp_dir("restore");
+    let mut h = Hidpp::new(FakeG733::new());
+    assert!(g733::apply(&mut h, &dir, &Change::Sidetone(40)).ok());
+    let mut f = FakeG733::new();
+    f.sidetone = 40;
+    f.faults.error_on = vec![FEATURE_EQUALIZER];
+    let mut h = Hidpp::new(f);
+    let out = g733::restore(&mut h, &dir);
+    let now = g733::read_state(&mut h).unwrap();
+    assert_eq!(now.sidetone, Some(0), "sidetone is back ({:?})", out.error);
+}
+
+/// "Checked" may be said only when the value was really read back.
+#[test]
+fn equalizer_not_read_back_is_not_checked() {
+    let mut after = g733::read_state(&mut Hidpp::new(FakeG733::new())).unwrap();
+    after.eq = None;
+    after.eq_info = None;
+    assert!(g733::compare(&Change::Eq(vec![1; 10]), &after).is_some());
+}

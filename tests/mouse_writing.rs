@@ -404,3 +404,20 @@ fn first_copy_folder_keeps_the_old_name() {
     let dir = backup::default_dir().unwrap();
     assert!(dir.ends_with(".local/share/moji-uredjaji"), "{}", dir.display());
 }
+
+/// The left click is checked against the mouse as it is now, not as it was when the window read it.
+#[test]
+fn left_click_is_checked_on_the_fresh_mouse() {
+    let dir = temp_dir("left");
+    let mut m = sample_g502();
+    m.profiles[1].buttons[3].mapping = Mapping::Button(1);
+    let bus = FakeRatbag::new(m).with_real(3, 1);
+    let mut hw = HidppMouse::new(bus.hw());
+    let base = read(&bus);
+    let mut e = base.clone();
+    e.profiles[1].buttons[0].mapping = Mapping::Button(2);
+    // Another program takes the second left click away meanwhile.
+    bus.press_hardware(|m| m.profiles[1].buttons[3].mapping = Mapping::Button(4));
+    edit::apply_changes(&bus, Some(&mut hw), &dir, &base, &e, NOW);
+    assert!(bus.committed.borrow().profiles[1].buttons.iter().any(|b| b.mapping == Mapping::Button(1)), "no left click left");
+}

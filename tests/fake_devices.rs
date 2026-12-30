@@ -324,10 +324,13 @@ fn headset_not_connected_or_tool_missing() {
     assert!(matches!(headset::read_headset(&FakeHeadsetControl::json("garbage")), HeadsetStatus::Error(_)));
 }
 
+/// headsetcontrol is now only used to read the battery. Sidetone and lighting moved to HID++
+/// (tests in g733_hidpp.rs). This checks that nothing but the status read is ever run.
 #[test]
 fn headset_reading_never_sets_anything() {
     let fake = FakeHeadsetControl::json(&g733_json("success", "BATTERY_AVAILABLE", 74, None));
     let _ = headset::read_headset(&fake);
+    assert_eq!(*fake.calls.borrow(), vec![vec!["headsetcontrol".to_string(), "-o".into(), "json".into()]]);
     for call in fake.calls.borrow().iter() {
         for forbidden in ["-s", "-l", "-e", "--sidetone", "--light", "--equalizer"] {
             assert!(!call.iter().any(|a| a == forbidden), "write flag used: {call:?}");
