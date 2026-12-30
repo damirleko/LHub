@@ -220,8 +220,6 @@ fn several_profiles_with_the_one_in_use() {
     e.profiles[3].report_rate = Some(500);
     let s = confirm::write_sheet(&base, &e, Some(3));
     assert_eq!(s.warning.as_deref(), Some("Miš koristi profil 4. Promjene u profilu 2 osjetit ćeš kad ga uključiš."));
-    assert!(!s.warning.unwrap().contains("profile 2 i 4"));
-    let _ = edit::diff(&base, &e);
 }
 
 fn headset() -> g733::G733State {
