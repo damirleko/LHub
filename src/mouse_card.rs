@@ -431,6 +431,8 @@ pub fn set_mouse_status(ui: &Rc<Ui>, status: MouseStatus, render: bool) {
 fn take_status(ui: &Rc<Ui>, status: MouseStatus, render: bool, error: Option<&str>) {
     // The message about unwritten values stays while it is true, and goes when it is not.
     let was = holds_unwritten(ui);
+    // So does the one about changes waiting for the mouse.
+    let waited = ui.mouse_status.borrow().is_some() && ui.has_changes();
     let mut lines: Vec<(&str, &str)> = Vec::new();
     match status {
         MouseStatus::Ready(mut m) => {
@@ -443,8 +445,13 @@ fn take_status(ui: &Rc<Ui>, status: MouseStatus, render: bool, error: Option<&st
                 }
             }
             let had_changes = ui.has_changes();
-            let same = ui.base.borrow().as_ref() == Some(&m);
-            if !(had_changes && same) {
+            let same = ui.base.borrow().as_ref().is_some_and(|b| b.same_settings(&m));
+            if had_changes && same {
+                if let Some(e) = ui.edited.borrow_mut().as_mut() {
+                    e.take_paths_from(&m);
+                }
+                *ui.base.borrow_mut() = Some(m.clone());
+            } else {
                 if had_changes {
                     lines.push(("Miš se u međuvremenu promijenio, pa su nezapisane promjene odbačene.", "warn"));
                 }
@@ -456,21 +463,28 @@ fn take_status(ui: &Rc<Ui>, status: MouseStatus, render: bool, error: Option<&st
             if keep.is_none() {
                 ui.open_level.set(None);
             }
-            ui.shown_profile.set(keep.or_else(|| m.active_profile().map(|p| p.index)));
+            // Always a chosen profile, also before the mouse said which one it uses: the warning
+            // about the other profile needs it.
+            ui.shown_profile.set(keep.or_else(|| m.active_profile().or(m.profiles.first()).map(|p| p.index)));
             *ui.mouse_status.borrow_mut() = None;
         }
         other => {
-            *ui.base.borrow_mut() = None;
-            *ui.edited.borrow_mut() = None;
-            ui.shown_profile.set(None);
-            ui.open_level.set(None);
+            // Unwritten changes wait for the mouse to come back.
+            if ui.has_changes() {
+                lines.push((labels::CHANGES_WAIT, "warn"));
+            } else {
+                *ui.base.borrow_mut() = None;
+                *ui.edited.borrow_mut() = None;
+                ui.shown_profile.set(None);
+                ui.open_level.set(None);
+            }
             *ui.mouse_status.borrow_mut() = Some(other);
         }
     }
     if holds_unwritten(ui) {
         lines.push((labels::UNWRITTEN, "warn"));
     }
-    if was || !lines.is_empty() {
+    if was || waited || !lines.is_empty() {
         if let Some(e) = error {
             lines.insert(0, (e, "bad"));
         }
@@ -515,7 +529,9 @@ pub fn poll(ui: &Rc<Ui>) {
         c.set(c.get().wrapping_add(1));
         c.get()
     });
-    if tick % 5 != 0 || ui.busy.get() || ui.polling.get() || ui.has_changes() {
+    // With the mouse away it is looked for also with changes waiting.
+    let editing = |u: &Ui| u.has_changes() && u.mouse_status.borrow().is_none();
+    if tick % 5 != 0 || ui.busy.get() || ui.polling.get() || editing(ui) {
         return;
     }
     ui.polling.set(true);
@@ -524,14 +540,14 @@ pub fn poll(ui: &Rc<Ui>) {
         let res = gio::spawn_blocking(read_mouse_now).await;
         u.polling.set(false);
         let Ok(status) = res else { return };
-        if u.busy.get() || u.has_changes() {
+        if u.busy.get() || editing(&u) {
             return;
         }
         let changed = match &status {
             MouseStatus::Ready(m) => {
                 let mut m = m.clone();
                 edit::with_live(&mut m, u.live.borrow().live());
-                u.base.borrow().as_ref() != Some(&m)
+                u.mouse_status.borrow().is_some() || u.base.borrow().as_ref() != Some(&m)
             }
             other => u.mouse_status.borrow().as_ref() != Some(other),
         };
@@ -619,8 +635,9 @@ fn switch_job(ui: &Rc<Ui>, f: impl FnOnce(&mut dyn LiveMouse) -> Result<Live, St
 /// the clock in the side bar only when a first copy exists.
 pub fn update_actions(ui: &Rc<Ui>) {
     let busy = ui.busy.get();
+    let here = ui.mouse_status.borrow().is_none();
     let (n, problems) = match (&*ui.base.borrow(), &*ui.edited.borrow()) {
-        (Some(b), Some(e)) => (edit::diff(b, e).len(), edit::validate(b, e)),
+        (Some(b), Some(e)) if here => (edit::diff(b, e).len(), edit::validate(b, e)),
         _ => (0, vec![]),
     };
     let v = &ui.mouse;
@@ -632,7 +649,7 @@ pub fn update_actions(ui: &Rc<Ui>) {
         &v.apply,
         &if busy { "Radim s mišem…".to_string() } else { format!("Primijeni {n} {}", labels::changes_word_acc(n)) },
     );
-    ui.restore.set_sensitive(!busy && ui.first_copy_exists() && ui.base.borrow().is_some());
+    ui.restore.set_sensitive(!busy && here && ui.first_copy_exists() && ui.base.borrow().is_some());
     ui.problems.set_text(&problems.join("\n"));
     ui.problems.set_visible(!problems.is_empty());
 }
@@ -2181,7 +2198,9 @@ fn capture_key(ui: &Rc<Ui>, pi: u32, bi: u32) {
     let keys_ctl = gtk::EventControllerKey::new();
     keys_ctl.set_propagation_phase(gtk::PropagationPhase::Capture);
     let (u, dw) = (ui.clone(), d.downgrade());
-    keys_ctl.connect_key_pressed(move |_, _, keycode, state| {
+    keys_ctl.connect_key_pressed(move |ctl, _, keycode, state| {
+        // The layout this key was typed in names it.
+        crate::set_layout_group(ctl.group());
         let mods = Mods {
             ctrl: state.contains(gdk::ModifierType::CONTROL_MASK),
             shift: state.contains(gdk::ModifierType::SHIFT_MASK),
@@ -2427,6 +2446,15 @@ pub fn on_apply(ui: &Rc<Ui>) {
 }
 
 pub fn on_restore(ui: &Rc<Ui>) {
+    // Also reached from an older message's "Vrati", when the clock itself would be off.
+    if ui.busy.get() {
+        info_dialog(ui, "warn", labels::MOUSE_BUSY, &[]);
+        return;
+    }
+    if ui.mouse_status.borrow().is_some() || ui.base.borrow().is_none() {
+        info_dialog(ui, "warn", labels::RESTORE_NEEDS_MOUSE, &[]);
+        return;
+    }
     if ui.demo_mouse {
         ui.mouse_toast.show("Demo način: ništa se ne vraća.");
         return;
@@ -2493,7 +2521,10 @@ fn run_job(
     restoring: bool,
     job: impl FnOnce(&SystemBus, Option<&mut dyn LiveMouse>) -> Outcome + Send + 'static,
 ) {
-    ui.busy.set(true);
+    if ui.busy.replace(true) {
+        ui.mouse_toast.show(labels::MOUSE_BUSY);
+        return;
+    }
     refresh(ui);
     let u = ui.clone();
     glib::spawn_future_local(async move {
@@ -2506,7 +2537,6 @@ fn run_job(
             Err(e) => Outcome { error: Some(format!("Nema veze s ratbagd: {e:?}. Ništa nije zapisano.")), ..Default::default() },
         })
         .await;
-        u.busy.set(false);
         let out = res.unwrap_or_else(|_| Outcome { error: Some("Posao je neočekivano prekinut.".into()), ..Default::default() });
         show_outcome(&u, &out, restoring);
         let live = match out.live_after {
@@ -2518,6 +2548,8 @@ fn run_job(
             Some(m) => MouseStatus::Ready(m),
             None => gio::spawn_blocking(read_mouse_now).await.unwrap_or(MouseStatus::Error("Čitanje nije uspjelo.".into())),
         };
+        // Only now does the window show the mouse as it is after the job.
+        u.busy.set(false);
         finish_job(&u, &out, status);
     });
 }
