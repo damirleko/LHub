@@ -82,8 +82,8 @@ fn disabled_or_already_active_level_cannot_be_set_active() {
     assert_eq!(e, base);
 }
 
-/// Point 5: the confirmation shows the new value of the level that becomes default. The active
-/// level is not in it any more (step 4e: it switches at once).
+/// The confirmation shows the new value of the level that becomes default. The active
+/// level is not in it any more (it switches at once).
 #[test]
 fn confirmation_shows_new_value_of_new_default_level() {
     let base = read(&FakeRatbag::new(sample_g502()));

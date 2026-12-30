@@ -47,7 +47,7 @@ fn special_values_are_found() {
     assert_eq!(levels::special_tip("2950"), "2950 je posebna vrijednost. Ako je promijeniš, više je nećeš moći vratiti.");
 }
 
-/// Point 3: the confirmation says the old value cannot come back.
+/// The confirmation says the old value cannot come back.
 #[test]
 fn confirmation_says_the_value_is_lost() {
     let base = sample_g502();
@@ -61,7 +61,7 @@ fn confirmation_says_the_value_is_lost() {
     assert!(!texts(&base, &e)[0].contains("ne može vratiti"));
 }
 
-/// Point 2: switching such a level off loses it too.
+/// Switching such a level off loses it too.
 #[test]
 fn switching_off_a_special_level_says_it_is_lost() {
     let base = sample_g502();
@@ -75,7 +75,7 @@ fn switching_off_a_special_level_says_it_is_lost() {
     assert!(!texts(&base, &e).iter().any(|l| l.contains("ne može vratiti")));
 }
 
-/// Point 4: the first copy has 2950; everything else is restored, 2950 is named and 3000
+/// The first copy has 2950; everything else is restored, 2950 is named and 3000
 /// stays (no closest value is set), and nothing says everything is back.
 #[test]
 fn restore_keeps_what_cannot_come_back_and_says_so() {
@@ -111,7 +111,7 @@ fn restore_keeps_what_cannot_come_back_and_says_so() {
     assert!(labels::MOUSE_RESTORED_EXCEPT.contains("osim"));
 }
 
-/// Point 5: the value read stays in its place by size (between 2800 and 3000).
+/// The value read stays in its place by size (between 2800 and 3000).
 #[test]
 fn read_value_is_in_its_place_by_size() {
     let m = sample_g502();
@@ -128,7 +128,7 @@ fn read_value_is_in_its_place_by_size() {
     assert_eq!(levels::choices(ordinary, Some(ordinary)), g502_supported_dpi());
 }
 
-/// Point 6: zone 1 is the logo, zone 2 the dashes.
+/// Zone 1 is the logo, zone 2 the dashes.
 #[test]
 fn zones_are_named_logo_and_dashes() {
     assert_eq!(labels::g502_led_name(0), "Logo");

@@ -169,7 +169,7 @@ fn enabling_a_level_and_making_it_active_is_ordered() {
     assert!(out.ok(), "{:?} {:?}", out.error, out.mismatches);
 }
 
-/// Point 1: Commit returns 0 before the mouse is written; success only once IsDirty is false.
+/// Commit returns 0 before the mouse is written; success only once IsDirty is false.
 #[test]
 fn waits_for_is_dirty_to_clear_after_commit() {
     let dir = temp_dir("dirty-ok");
@@ -186,7 +186,7 @@ fn waits_for_is_dirty_to_clear_after_commit() {
     assert!(log[commit + 1..].iter().any(|l| l.contains("/profile/") && l.starts_with("GetAll")));
 }
 
-/// Point 1: the write fails after Commit returned 0. ratbagd keeps the new values in memory,
+/// The write fails after Commit returned 0. ratbagd keeps the new values in memory,
 /// so reading back "matches" — only IsDirty shows the failure.
 #[test]
 fn write_failure_after_commit_is_reported_through_is_dirty() {
@@ -203,10 +203,10 @@ fn write_failure_after_commit_is_reported_through_is_dirty() {
     assert!(out.mismatches.is_empty(), "{:?}", out.mismatches);
     assert_eq!(bus.working.borrow().profiles[1].resolutions[1].dpi, Dpi::Single(900));
     assert_eq!(bus.committed.borrow().profiles[1].resolutions[1].dpi, Dpi::Single(800));
-    assert!(out.wrote, "Vrati staro must be offered");
+    assert!(out.wrote, "Vrati prvu kopiju must be offered");
 }
 
-/// Point 3: a single key is always sent as a short macro (type 4), never as type 3.
+/// A single key is always sent as a short macro (type 4), never as type 3.
 #[test]
 fn single_key_is_sent_as_press_release_macro() {
     let dir = temp_dir("key-macro");
@@ -224,7 +224,7 @@ fn single_key_is_sent_as_press_release_macro() {
     );
 }
 
-/// Point 3 also holds for "Vrati staro": a key in the first copy goes back as a macro.
+/// Also with "Vrati prvu kopiju": a key in the first copy goes back as a macro.
 #[test]
 fn restore_sends_a_saved_key_as_macro() {
     let dir = temp_dir("key-restore");
@@ -294,7 +294,7 @@ fn piper_1076_extra_modifiers_on_a_key_are_detected() {
     assert!(msg.contains("modifikatore (Alt)"), "{msg}");
     assert!(msg.contains("1076"), "{msg}");
 
-    // And "Vrati staro" puts the button back.
+    // And "Vrati prvu kopiju" puts the button back.
     let back = edit::restore_first_copy(&bus, Some(&mut HidppMouse::new(bus.hw())), &dir, NOW);
     assert!(back.ok(), "{:?} {:?}", back.error, back.mismatches);
     assert_eq!(bus.committed.borrow().profiles[1].buttons[3].mapping, Mapping::Button(4));

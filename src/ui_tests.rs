@@ -1535,7 +1535,7 @@ fn special_value_is_locked_until_unlocked() {
     let want = "2950 je posebna vrijednost. Ako je promijeniš, više je nećeš moći vratiti.";
     assert!(tip(&spin).contains(want), "{}", tip(&spin));
     assert!(tip(&mouse_named(&ui, "k-dpi-scale")).contains(want));
-    assert!(!off.is_sensitive(), "switching off is locked too (point 2)");
+    assert!(!off.is_sensitive(), "switching off is locked too");
     assert!(tip(&off).contains(want), "{}", tip(&off));
     assert!(!spin.is_sensitive());
     assert!(unlock.is_visible(), "unlock button in the level's row");

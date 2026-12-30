@@ -40,7 +40,7 @@ fn mixed() -> (Mouse, Mouse) {
     (base, e)
 }
 
-/// Point 2: nothing that is written is missing from the list; one row per write, grouped by
+/// Nothing that is written is missing from the list; one row per write, grouped by
 /// profile in the order written.
 #[test]
 fn every_written_change_has_its_row() {
@@ -79,7 +79,7 @@ fn every_written_change_has_its_row() {
     assert_eq!(confirm::mouse_restore_sheet(&e, &base).rows().count(), ops.len());
 }
 
-/// Point 2: how each value is shown.
+/// How each value is shown.
 #[test]
 fn values_are_numbers_circles_and_icons() {
     let (base, e) = mixed();
@@ -108,7 +108,7 @@ fn values_are_numbers_circles_and_icons() {
     assert_eq!(time.new, Val::Text("2,5 s".into()));
 }
 
-/// Point 3: the orange texts.
+/// The orange texts.
 #[test]
 fn warnings_are_text() {
     let (base, e) = mixed();
@@ -130,7 +130,7 @@ fn warnings_are_text() {
     assert!(confirm::write_sheet(&base, &plain, Some(1)).rows().all(|r| r.warn.is_none()));
 }
 
-/// Point 5: the same sheet for "Vrati prvu kopiju", mouse and headset.
+/// The same sheet for "Vrati prvu kopiju", mouse and headset.
 #[test]
 fn restore_sheets() {
     let copy = sample_g502();
@@ -176,7 +176,7 @@ fn ctrl_shift_t() -> Mapping {
     ])
 }
 
-/// Point 8: a shortcut is "Ctrl+Shift+T" in the confirmation; a real macro stays as it was.
+/// A shortcut is "Ctrl+Shift+T" in the confirmation; a real macro stays as it was.
 #[test]
 fn shortcut_is_named_as_a_shortcut() {
     let base = sample_g502();
@@ -199,7 +199,7 @@ fn shortcut_is_named_as_a_shortcut() {
     assert_eq!(art::tile_text_size("Ctrl+KbdIllumToggle"), "tiny");
 }
 
-/// Point 12: writing also into the profile in use says when the others are felt.
+/// Writing also into the profile in use says when the others are felt.
 #[test]
 fn several_profiles_with_the_one_in_use() {
     assert_eq!(
@@ -230,7 +230,7 @@ fn headset() -> g733::G733State {
     g733::read_state(&mut Hidpp::new(f)).unwrap()
 }
 
-/// Point 14: the equalizer as a chart (numbers in the tooltip), effects as icons, and every
+/// The equalizer as a chart (numbers in the tooltip), effects as icons, and every
 /// other part of the lighting that is sent and differs.
 #[test]
 fn headset_restore_shows_chart_icons_and_the_rest() {
