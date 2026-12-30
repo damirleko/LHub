@@ -1571,7 +1571,7 @@ fn eq_card(ui: &Rc<Ui>, s: &G733State, up: &mut Vec<Updater>) -> gtk::Box {
     // The drawing gets the extra height, not the equalizer.
     c.set_vexpand(false);
     let (Some(eqi), Some(gains)) = (s.eq_info.clone(), s.eq.clone()) else {
-        c.append(&text_label("Ekvilizator se nije mogao pročitati, pa se ne prikazuje.", &["warn"]));
+        c.append(&text_label("Ekvilizator nije pročitan", &["warn"]));
         return c;
     };
     let dir = ui.backup_dir.clone();
@@ -1779,8 +1779,7 @@ fn set_result(ui: &Rc<Ui>, lines: &[(String, &'static str)]) {
         // Not selectable: a message must never take the keyboard focus.
         ui.hs_result.append(&text_label(t, &[c, "small"]));
     }
-    let close = gtk::Button::with_label("Zatvori poruku");
-    close.add_css_class("chip");
+    let close = svg::icon_button("x", 18, "Zatvori poruku");
     close.set_halign(gtk::Align::Start);
     let u = ui.clone();
     close.connect_clicked(move |_| {
@@ -1915,7 +1914,7 @@ pub fn on_restore(ui: &Rc<Ui>) {
     let saved = match g733::load_first_copy(&dir) {
         Ok(Some(b)) => b.state,
         Ok(None) => {
-            set_result(ui, &[("Prva kopija slušalica ne postoji — na slušalice još ništa nije zapisano.".into(), "dim")]);
+            set_result(ui, &[("Još nema prve kopije".into(), "dim")]);
             return;
         }
         Err(e) => {

@@ -1,10 +1,11 @@
-//! The confirmation window of izgled/potvrda.png, shared by "Primijeni" (mouse) and
-//! "Vrati prvu kopiju" (mouse and headset), and the same style for messages (a failed write…).
+//! The confirmation window, shared by "Primijeni" (mouse) and "Vrati prvu kopiju" (mouse and
+//! headset), and the same style for messages (a failed write…).
 //!
-//! On top: the profile circle in its current lighting → the device (one circle and list per
-//! profile when several are written; only the device icon when restoring). Then the orange
-//! profile warning, the list of changes (the only part that scrolls) and the buttons: a cross
-//! (Odustani, focused at first, Esc does the same) and a wide blue "Zapiši" / "Vrati".
+//! On top: the circle of the written profile (of all of them when several) and, on the right,
+//! "Miš koristi ④" (orange when that is not the profile written). Then the changes as tiles
+//! old → new (the only part that scrolls), grouped under the profile's circle when several are
+//! written, and the buttons: a cross (Odustani, focused at first, Esc does the same) and a wide
+//! blue "Zapiši" / "Vrati".
 
 use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
@@ -14,22 +15,25 @@ use adw::prelude::*;
 use gtk::{cairo, glib};
 
 use lhub::art::Look;
-use lhub::confirm::{Device, Group, Row, Sheet, Val};
+use lhub::confirm::{Device, Row, Sheet, Val};
+use lhub::labels;
 
 use crate::{svg, view};
 
 const FONT: &str = "MonaspiceNe Nerd Font";
 /// Widest the window gets (it is narrower in a narrow window).
 pub const MAX_W: i32 = 480;
+/// Narrowest window content with room for three tiles in a row.
+const THREE_FROM: i32 = 440;
 
 thread_local! {
-    /// The last window and the sentence of each of its rows (tests read them).
-    static LAST: RefCell<Option<(adw::Dialog, Vec<(gtk::ListBoxRow, String)>)>> = const { RefCell::new(None) };
+    /// The last window and the sentence of each of its tiles (tests read them).
+    static LAST: RefCell<Option<(adw::Dialog, Vec<(gtk::Box, String)>)>> = const { RefCell::new(None) };
 }
 
-/// The last window and its rows with their accessible sentences.
+/// The last window and its tiles with their accessible sentences.
 #[cfg(test)]
-pub fn last() -> Option<(adw::Dialog, Vec<(gtk::ListBoxRow, String)>)> {
+pub fn last() -> Option<(adw::Dialog, Vec<(gtk::Box, String)>)> {
     LAST.with(|l| l.borrow().clone())
 }
 
@@ -78,36 +82,57 @@ fn device_tile(d: Device, size: i32) -> gtk::Box {
     b
 }
 
-fn arrow(class: &str) -> gtk::Label {
+fn arrow() -> gtk::Label {
     let l = gtk::Label::new(Some("→"));
     l.add_css_class("carrow");
-    l.add_css_class(class);
     l.set_valign(gtk::Align::Center);
     l
 }
 
-fn header(group: &Group, device: Device, size: i32) -> gtk::Box {
-    let h = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-    h.set_halign(gtk::Align::Center);
+/// The fixed top: which profile (or the headset) on the left, the mouse's profile on the right.
+/// With several profiles the circle is the one whose tiles are at the top of the list; the
+/// returned stack holds them, named by their place in `sheet.groups`.
+fn header(sheet: &Sheet) -> (gtk::Box, gtk::Stack) {
+    let h = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     h.add_css_class("chead");
-    if let Some(p) = group.profile {
-        h.append(&profile_circle(&group.looks, p + 1, size));
-        h.append(&arrow("big"));
+    let circles = gtk::Stack::new();
+    for (i, g) in sheet.groups.iter().enumerate() {
+        if let Some(p) = g.profile {
+            circles.add_named(&profile_circle(&g.looks, p + 1, 62), Some(&i.to_string()));
+        }
     }
-    h.append(&device_tile(device, (size as f64 * 0.42) as i32));
-    h
+    if circles.first_child().is_some() {
+        view::key(&circles, "confirm-profile");
+        h.append(&circles);
+    }
+    match &sheet.used {
+        None => h.append(&device_tile(sheet.device, 30)),
+        Some(used) => {
+            let mark = view::UsesMark::new();
+            let tip = sheet.warning.clone().unwrap_or_else(|| match &used.profile {
+                Some((p, _)) => format!("Miš koristi profil {}", p + 1),
+                None => labels::LIVE_UNKNOWN.to_string(),
+            });
+            mark.set(used.profile.as_ref().map(|(p, l)| (*p, l.as_slice())), used.other, &tip);
+            mark.root.set_hexpand(true);
+            mark.root.set_halign(gtk::Align::End);
+            view::key(&mark.root, "confirm-uses");
+            h.append(&mark.root);
+        }
+    }
+    (h, circles)
 }
 
 fn colour_circle(look: Look, new: bool) -> gtk::DrawingArea {
     let a = gtk::DrawingArea::new();
-    let size = if new { 46 } else { 34 };
+    let size = if new { 40 } else { 24 };
     a.set_content_width(size);
     a.set_content_height(size);
     a.set_valign(gtk::Align::Center);
     a.add_css_class(if new { "cnew" } else { "cold" });
     a.set_draw_func(move |_, cr, w, h| {
         let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
-        let r = if new { 18.0 } else { 13.0 };
+        let r = if new { 15.0 } else { 11.0 };
         if new {
             if let Look::Color(c) = look {
                 // A soft glow around the new colour, as in the picture.
@@ -131,7 +156,7 @@ fn colour_circle(look: Look, new: bool) -> gtk::DrawingArea {
 /// A small equalizer: one column per band from the zero line (up = more, down = less).
 fn eq_chart(bands: &[i8], new: bool) -> gtk::DrawingArea {
     let a = gtk::DrawingArea::new();
-    let (w, h) = if new { (72, 40) } else { (58, 32) };
+    let (w, h) = if new { (48, 34) } else { (34, 24) };
     a.set_content_width(w);
     a.set_content_height(h);
     a.add_css_class("ceq");
@@ -160,6 +185,18 @@ fn eq_chart(bands: &[i8], new: bool) -> gtk::DrawingArea {
     a
 }
 
+/// Text too long for half a tile (a shortcut, a macro).
+fn long(v: &Val) -> bool {
+    matches!(v, Val::Text(t) if t.chars().count() > 8)
+}
+
+/// The two texts need the tile's whole width, one above the other: one is long, or both are close
+/// to it ("PageDown" and "Ctrl+F12").
+fn stacked(r: &Row) -> bool {
+    let len = |v: &Val| if let Val::Text(t) = v { t.chars().count() } else { 0 };
+    long(&r.old) || long(&r.new) || len(&r.old) + len(&r.new) >= 16
+}
+
 fn value(v: &Val, tip: &str, new: bool) -> gtk::Widget {
     let side = if new { "cnew" } else { "cold" };
     let w: gtk::Widget = match v {
@@ -173,8 +210,15 @@ fn value(v: &Val, tip: &str, new: bool) -> gtk::Widget {
             let l = gtk::Label::new(Some(t));
             l.add_css_class("ctext");
             l.add_css_class(side);
-            l.set_wrap(true);
-            l.set_max_width_chars(12);
+            // "0,0 s" or "100%" stay on one line; only longer text (a shortcut) may wrap.
+            l.set_wrap(long(v));
+            // A long one breaks between its keys, and inside one only when nothing else fits:
+            // it never widens the window.
+            l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            let attrs = gtk::pango::AttrList::new();
+            attrs.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
+            l.set_attributes(Some(&attrs));
+            l.set_max_width_chars(24);
             l.set_justify(gtk::Justification::Center);
             l.upcast()
         }
@@ -184,11 +228,13 @@ fn value(v: &Val, tip: &str, new: bool) -> gtk::Widget {
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             b.add_css_class("cval");
             b.add_css_class(side);
-            b.append(&svg::icon(name, if new { 26 } else { 22 }));
+            b.append(&svg::icon(name, if new { 22 } else { 18 }));
             b.upcast()
         }
     };
     w.set_valign(gtk::Align::Center);
+    // Under or above a long text an icon keeps its own width.
+    w.set_halign(gtk::Align::Center);
     w.set_widget_name(if new { "confirm-new" } else { "confirm-old" });
     svg::set_tip(&w, tip);
     if let Val::Eq(_) = v {
@@ -198,55 +244,126 @@ fn value(v: &Val, tip: &str, new: bool) -> gtk::Widget {
     w
 }
 
-fn row_widget(r: &Row) -> gtk::ListBoxRow {
-    let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    line.add_css_class("crow");
-    line.append(&svg::icon(r.icon, 22));
-    let name = gtk::Label::new(Some(&r.name));
-    name.set_xalign(0.0);
-    name.set_hexpand(true);
-    name.set_wrap(true);
-    name.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-    name.add_css_class("cname");
-    line.append(&name);
-    // Old and new each have a fixed column so the arrows line up.
-    let cols = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let old = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    old.set_size_request(64, -1);
-    let ov = value(&r.old, &r.old_tip, false);
-    ov.set_halign(gtk::Align::Center);
-    ov.set_hexpand(true);
-    old.append(&ov);
-    let new = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    new.set_size_request(72, -1);
-    let nv = value(&r.new, &r.new_tip, true);
-    nv.set_halign(gtk::Align::Center);
-    nv.set_hexpand(true);
-    new.append(&nv);
-    cols.append(&old);
-    cols.append(&arrow("small"));
-    cols.append(&new);
-    line.append(&cols);
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    body.append(&line);
+/// One change as a tile: what (icons and a short tag) and old → new; under a value that cannot
+/// come back, that warning over the tile's whole width.
+fn tile(r: &Row, compact: bool) -> gtk::Box {
+    // Screen readers read the whole sentence: "Logo: iz #FFDC00 u #E01B24".
+    let t = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).accessible_role(gtk::AccessibleRole::Group).build();
+    t.add_css_class("cchange");
+    if compact {
+        t.add_css_class("compact");
+        t.set_spacing(0);
+    }
+    t.set_focusable(true);
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+    head.add_css_class("cwhat");
+    // One height with and without an icon, so the values of a row of tiles line up.
+    head.set_size_request(-1, 22);
+    if !r.icon.is_empty() {
+        head.append(&svg::icon(r.icon, 20));
+    }
+    if let Some(k) = r.kind {
+        head.append(&svg::icon(k, 18));
+    }
+    if !r.tag.is_empty() {
+        let l = gtk::Label::new(Some(&r.tag));
+        l.set_wrap(true);
+        l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        l.set_xalign(0.0);
+        head.append(&l);
+    }
+    t.append(&head);
+    let values = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    values.set_halign(gtk::Align::Center);
+    values.set_size_request(-1, if compact { 36 } else { 40 });
+    let arrow = arrow();
+    // Long texts go one above the other, so each has the tile's whole width.
+    if stacked(r) {
+        values.set_orientation(gtk::Orientation::Vertical);
+        values.set_spacing(0);
+        arrow.set_text("↓");
+    }
+    values.append(&value(&r.old, &r.old_tip, false));
+    values.append(&arrow);
+    values.append(&value(&r.new, &r.new_tip, true));
+    t.append(&values);
     if let Some(w) = &r.warn {
+        t.add_css_class("lost");
         let wb = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         wb.add_css_class("cwarnline");
-        wb.append(&svg::icon("upozorenje", 18));
+        wb.set_halign(gtk::Align::Center);
+        wb.append(&svg::icon("upozorenje", 20));
         let l = gtk::Label::new(Some(w));
-        l.set_xalign(0.0);
         l.set_wrap(true);
         l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         wb.append(&l);
         view::key(&wb, "confirm-lost");
-        body.append(&wb);
+        t.append(&wb);
     }
-    let row = gtk::ListBoxRow::new();
-    row.set_activatable(false);
-    row.set_child(Some(&body));
-    // Screen readers read the whole sentence: "Logo: iz #FFDC00 u #E01B24".
-    row.update_property(&[gtk::accessible::Property::Label(&r.sentence)]);
-    row
+    svg::set_tip(&t, &r.name);
+    t.update_property(&[gtk::accessible::Property::Label(&r.sentence)]);
+    t
+}
+
+/// The tiles of one profile: its grid and each tile with "takes a whole row" (one with a warning
+/// or with a long text).
+struct Tiles {
+    grid: gtk::Grid,
+    items: Vec<(gtk::Box, bool)>,
+    cols: Cell<i32>,
+}
+
+impl Tiles {
+    fn new(rows: &[Row], compact: bool, out: &mut Vec<(gtk::Box, String)>) -> Tiles {
+        let grid = gtk::Grid::new();
+        grid.add_css_class("cgrid");
+        grid.set_row_spacing(10);
+        grid.set_column_spacing(10);
+        grid.set_column_homogeneous(true);
+        let whole_row = |r: &Row| r.warn.is_some() || stacked(r);
+        let mut items: Vec<(gtk::Box, bool)> = rows.iter().map(|r| (tile(r, compact), whole_row(r))).collect();
+        out.extend(items.iter().zip(rows).map(|((t, _), r)| (t.clone(), r.sentence.clone())));
+        // The whole rows come first, so no row is left half empty above them.
+        items.sort_by_key(|(_, wide)| !wide);
+        Tiles { grid, items, cols: Cell::new(0) }
+    }
+
+    /// The narrowest a tile can be (those with a whole row to themselves do not count).
+    fn min_width(&self) -> i32 {
+        let narrow = self.items.iter().filter(|(_, wide)| !wide);
+        narrow.map(|(t, _)| t.measure(gtk::Orientation::Horizontal, -1).0).max().unwrap_or(0)
+    }
+
+    /// Puts the tiles `cols` in a row (again, when the window's width asks for another number).
+    fn arrange(&self, cols: i32) {
+        if self.cols.replace(cols) == cols {
+            return;
+        }
+        while let Some(c) = self.grid.first_child() {
+            self.grid.remove(&c);
+        }
+        let (mut col, mut line) = (0, 0);
+        for (t, wide) in &self.items {
+            if *wide {
+                self.grid.attach(t, 0, line, cols, 1);
+                line += 1;
+                continue;
+            }
+            self.grid.attach(t, col, line, 1, 1);
+            col += 1;
+            if col == cols {
+                col = 0;
+                line += 1;
+            }
+        }
+        // A single tile still takes only its share of the width.
+        for c in 0..cols {
+            if self.grid.child_at(c, 0).is_none() {
+                let gap = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                self.grid.attach(&gap, c, 0, 1, 1);
+            }
+        }
+    }
 }
 
 /// A box of orange (or red) lines with an icon in front, like the profile warning.
@@ -357,8 +474,9 @@ fn content_width(parent: &impl IsA<gtk::Widget>) -> i32 {
 /// The list shows at its natural height up to the room the window has; only above that it
 /// scrolls. (A dialog would otherwise give the scrolled list its minimum height.) It follows the
 /// window while the dialog is open, so the buttons always stay visible.
-fn fit_scroll(scroll: &gtk::ScrolledWindow, child: &impl IsA<gtk::Widget>, parent: &impl IsA<gtk::Widget>) {
+fn fit_scroll(scroll: &gtk::ScrolledWindow, child: &impl IsA<gtk::Widget>, parent: &impl IsA<gtk::Widget>, arrange: Rc<dyn Fn()>) {
     let (child, parent) = (child.as_ref(), parent.as_ref());
+    arrange();
     fit_now(scroll, child, parent);
     let (s, c, p) = (scroll.downgrade(), child.downgrade(), parent.downgrade());
     let waiting = Rc::new(Cell::new(false));
@@ -367,10 +485,11 @@ fn fit_scroll(scroll: &gtk::ScrolledWindow, child: &impl IsA<gtk::Widget>, paren
         if waiting.replace(true) {
             return;
         }
-        let (s, c, p, waiting) = (s.clone(), c.clone(), p.clone(), waiting.clone());
+        let (s, c, p, waiting, arrange) = (s.clone(), c.clone(), p.clone(), waiting.clone(), arrange.clone());
         glib::idle_add_local_once(move || {
             waiting.set(false);
             if let (Some(s), Some(c), Some(p)) = (s.upgrade(), c.upgrade(), p.upgrade()) {
+                arrange();
                 fit_now(&s, &c, &p);
                 update_fade(&s);
             }
@@ -464,7 +583,7 @@ fn update_fade(scroll: &gtk::ScrolledWindow) {
     });
 }
 
-fn present(d: &adw::Dialog, parent: &impl IsA<gtk::Widget>, cancel: &gtk::Button, rows: Vec<(gtk::ListBoxRow, String)>) {
+fn present(d: &adw::Dialog, parent: &impl IsA<gtk::Widget>, cancel: &gtk::Button, rows: Vec<(gtk::Box, String)>) {
     // At most 480 px, less in a narrow window (it must fit at 400 px).
     d.set_content_width(content_width(parent));
     // libadwaita opens a separate window when the app window is not resizable (only the
@@ -486,63 +605,57 @@ fn present(d: &adw::Dialog, parent: &impl IsA<gtk::Widget>, cancel: &gtk::Button
 /// The confirmation for `sheet`. `on_ok` runs after "Zapiši" / "Vrati" (never on Odustani/Esc).
 pub fn show(parent: &impl IsA<gtk::Widget>, sheet: &Sheet, on_ok: impl Fn() + 'static) -> adw::Dialog {
     let (d, outer) = new_dialog();
-    let several = sheet.groups.len() > 1;
-    // Top: profile → device (writing one profile) or the device (restoring / several profiles).
-    if sheet.restoring || several {
-        let h = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-        h.set_halign(gtk::Align::Center);
-        h.add_css_class("chead");
-        if sheet.restoring {
-            h.append(&device_tile(sheet.device, 30));
-        } else {
-            for g in &sheet.groups {
-                if let Some(p) = g.profile {
-                    h.append(&profile_circle(&g.looks, p + 1, 52));
-                }
-            }
-            h.append(&arrow("big"));
-            h.append(&device_tile(sheet.device, 30));
-        }
-        outer.append(&h);
-    } else if let Some(g) = sheet.groups.first() {
-        outer.append(&header(g, sheet.device, 72));
-    }
-    if let Some(w) = &sheet.warning {
-        outer.append(&notice(sheet.device.icon(), &[(w.clone(), "warn")], "confirm-warning"));
-    }
-    let list = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    let (head, circles) = header(sheet);
+    outer.append(&head);
+    // Two tiles in a row; for many changes lower ones, three in a row when the window is wide
+    // enough for them.
+    let many = sheet.rows().count() > 4;
+    let mut grids = Vec::new();
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 10);
     let mut rows = Vec::new();
-    for g in &sheet.groups {
+    // The circles inside the list: one above every group but the first (that one is on top).
+    let mut marks: Vec<(String, gtk::DrawingArea)> = Vec::new();
+    for (i, g) in sheet.groups.iter().enumerate() {
         if g.rows.is_empty() {
             continue;
         }
-        if several {
-            // Each profile: its own circle and its own list.
-            let h = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-            h.add_css_class("cgroup");
+        if list.first_child().is_some() {
             if let Some(p) = g.profile {
-                h.append(&profile_circle(&g.looks, p + 1, 36));
-                let l = gtk::Label::new(Some(&format!("Profil {}", p + 1)));
-                l.add_css_class("cname");
-                h.append(&l);
+                let c = profile_circle(&g.looks, p + 1, 42);
+                c.set_halign(gtk::Align::Start);
+                c.add_css_class("cgroup");
+                list.append(&c);
+                marks.push((i.to_string(), c));
             }
-            list.append(&h);
+        } else if g.profile.is_some() {
+            circles.set_visible_child_name(&i.to_string());
         }
-        let lb = gtk::ListBox::new();
-        lb.set_selection_mode(gtk::SelectionMode::None);
-        lb.add_css_class("clist");
-        for r in &g.rows {
-            let w = row_widget(r);
-            lb.append(&w);
-            rows.push((w, r.sentence.clone()));
-        }
-        list.append(&lb);
+        let t = Tiles::new(&g.rows, many, &mut rows);
+        list.append(&t.grid);
+        grids.push(t);
     }
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
     scroll.set_propagate_natural_height(true);
     scroll.set_child(Some(&list));
     view::key(&scroll, "confirm-list");
+    if let Some(first) = circles.visible_child_name().filter(|_| !marks.is_empty()) {
+        // Once a group's circle has scrolled away, its tiles are never shown under another's.
+        let l = list.downgrade();
+        let show = Rc::new(move |adj: &gtk::Adjustment| {
+            let Some(list) = l.upgrade() else { return };
+            let passed = |c: &gtk::DrawingArea| c.compute_bounds(&list).is_some_and(|b| f64::from(b.y()) <= adj.value());
+            let name = marks.iter().rev().find(|(_, c)| passed(c)).map(|(n, _)| n.as_str()).unwrap_or(first.as_str());
+            circles.set_visible_child_name(name);
+        });
+        let s = show.clone();
+        scroll.vadjustment().connect_value_changed(move |adj| s(adj));
+        // A resize moves the tiles under the same scroll position; looked at after the layout.
+        scroll.vadjustment().connect_changed(move |adj| {
+            let (show, adj) = (show.clone(), adj.clone());
+            glib::idle_add_local_once(move || show(&adj));
+        });
+    }
     outer.append(&with_fade(&scroll));
     // What cannot come back stays visible under the list (it never scrolls away).
     if !sheet.notes.is_empty() {
@@ -553,8 +666,17 @@ pub fn show(parent: &impl IsA<gtk::Widget>, sheet: &Sheet, on_ok: impl Fn() + 's
     let (row, cancel) = buttons(&d, Some(ok), Rc::new(on_ok));
     outer.append(&row);
     present(&d, parent, &cancel, rows);
+    let p = parent.as_ref().downgrade();
+    let arrange: Rc<dyn Fn()> = Rc::new(move || {
+        let Some(p) = p.upgrade() else { return };
+        // Three only when the widest tile fits three times, with the two gaps and the body's margins.
+        let widest = grids.iter().map(Tiles::min_width).max().unwrap_or(0);
+        let room = content_width(&p) - 48;
+        let cols = if many && content_width(&p) >= THREE_FROM && 3 * widest + 20 <= room { 3 } else { 2 };
+        grids.iter().for_each(|g| g.arrange(cols));
+    });
     // Measured once shown (with the window's style), so the list gets its real height.
-    fit_scroll(&scroll, &list, parent);
+    fit_scroll(&scroll, &list, parent, arrange);
     d
 }
 
@@ -580,6 +702,6 @@ pub fn message(parent: &impl IsA<gtk::Widget>, device: Device, lines: &[(String,
     };
     outer.append(&row);
     present(&d, parent, &cancel, Vec::new());
-    fit_scroll(&scroll, &n, parent);
+    fit_scroll(&scroll, &n, parent, Rc::new(|| {}));
     d
 }

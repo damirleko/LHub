@@ -29,9 +29,9 @@ const KEY_PREVIOUS: &str = "# lhub-previous-source = ";
 const KEY_AUTOSTART: &str = "# lhub-autostart-added = ";
 const KEY_THRESHOLD: &str = "# lhub-threshold = ";
 const CONTROL: &str = "VAD Threshold (%)";
-pub const BROKEN: &str = "Uključen, ali ne radi. Isključi ga pa uključi.";
+pub const BROKEN: &str = "Ne radi. Isključi pa uključi";
 pub const NO_HEADSET: &str = "Mikrofon slušalica nije dostupan";
-pub const OTHER_DEFAULT: &str = "Uključen, ali je u sustavu odabran drugi mikrofon";
+pub const OTHER_DEFAULT: &str = "Odabran je drugi mikrofon";
 
 #[derive(Debug, Clone)]
 pub struct MicPaths {

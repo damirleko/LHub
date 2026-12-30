@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::art::hex;
+use crate::art::{self, hex};
 use crate::backup;
 use crate::labels;
 use crate::mouse::{self, iface, Dpi, LedMode, MacroEvent, Mapping, Mouse, MouseStatus, PropValue, RatbagBus};
@@ -417,17 +417,17 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
         let bp = base.profiles.iter().find(|b| b.index == p.index);
         let buttons_changed = bp.map(|b| b.buttons != p.buttons).unwrap_or(true);
         if buttons_changed && !p.buttons.iter().any(|b| b.mapping == Mapping::Button(1)) {
-            errs.push(format!("{t}: nijedna tipka nema lijevi klik. Barem jedna tipka mora ostati lijevi klik."));
+            errs.push(format!("{t}: nedostaje lijevi klik"));
         }
         if let Some(rate) = p.report_rate {
             let changed = bp.map(|b| b.report_rate != p.report_rate).unwrap_or(true);
             if changed && !p.report_rates.is_empty() && !p.report_rates.contains(&rate) {
-                errs.push(format!("{t}: miš ne podržava brzinu javljanja {rate} Hz."));
+                errs.push(format!("{t}: miš ne prima {rate} Hz"));
             }
         }
         let enabled: Vec<_> = p.resolutions.iter().filter(|r| !r.disabled).collect();
         if !p.disabled && enabled.is_empty() && !p.resolutions.is_empty() {
-            errs.push(format!("{t}: barem jedna DPI razina mora biti uključena."));
+            errs.push(format!("{t}: uključi barem jednu razinu"));
         }
         for r in &enabled {
             let before = bp.and_then(|b| b.resolutions.iter().find(|x| x.index == r.index));
@@ -440,13 +440,13 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
                 Dpi::Xy(x, y) => r.supported.contains(&x) && r.supported.contains(&y),
             };
             if !ok {
-                errs.push(format!("{t}: miš ne podržava {} DPI (razina {}).", r.dpi.label(), r.index + 1));
+                errs.push(format!("{t}: miš ne prima {} DPI (razina {})", r.dpi.label(), r.index + 1));
             }
         }
         // A level the mouse uses that gets switched off is handled when writing: the mouse goes
         // to the default level (see `keep_usable`).
         if p.resolutions.iter().any(|r| r.default && r.disabled) {
-            errs.push(format!("{t}: zadana DPI razina ne smije biti isključena."));
+            errs.push(format!("{t}: zadana razina je isključena"));
         }
         for l in &p.leds {
             let before = bp.and_then(|b| b.leds.iter().find(|x| x.index == l.index));
@@ -455,7 +455,7 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
             }
             let code = l.mode.code();
             if !l.modes.is_empty() && !l.modes.contains(&code) {
-                errs.push(format!("{t}: {} ne podržava način „{}”.", labels::g502_led_name(l.index), labels::led_mode_text(l.mode)));
+                errs.push(format!("{t}: {} ne prima način „{}”", labels::g502_led_name(l.index), labels::led_mode_text(l.mode)));
             }
             if l.brightness > 255 {
                 errs.push(format!("{t}: svjetlina mora biti 0–255."));
@@ -1020,9 +1020,9 @@ pub fn restore_first_copy(bus: &dyn RatbagBus, live: Option<&mut dyn LiveMouse>,
         for b in &p.buttons {
             if matches!(b.mapping, Mapping::Unknown(_)) {
                 out.notes.push(format!(
-                    "{} · {}: radnja u kopiji je nepoznata i ne može se vratiti.",
+                    "{} · {}: ne može se vratiti",
                     labels::profile_title(p.index),
-                    labels::g502_button_name(b.index)
+                    art::mouse_button_short(b.index)
                 ));
             }
         }
@@ -1064,12 +1064,12 @@ pub fn restore_plan(now: &Mouse, copy: &Mouse) -> (Vec<WriteOp>, Vec<String>) {
                         Dpi::Xy(x, y) => r.supported.contains(x) && r.supported.contains(y),
                     };
                 if !accepted {
-                    let stays = if r.disabled { "Razina ostaje isključena.".to_string() } else { format!("Ostaje {}.", r.dpi.label()) };
+                    let stays = if r.disabled { "ostaje isključena".to_string() } else { format!("ostaje {}", r.dpi.label()) };
                     if r.disabled {
                         stays_off.push((*profile, *res));
                     }
                     lost.push(format!(
-                        "{} · DPI razina {}: {} se ne može vratiti (miš tu vrijednost više ne prima). {stays}",
+                        "{} · R{}: {} se ne vraća, {stays}",
                         labels::profile_title(*profile),
                         res + 1,
                         dpi.label(),
@@ -1094,7 +1094,7 @@ pub fn restore_plan(now: &Mouse, copy: &Mouse) -> (Vec<WriteOp>, Vec<String>) {
         let kept = end.profiles.iter().find(|e| e.index == p.index).and_then(|e| e.resolutions.iter().find(|r| r.default));
         if let Some(k) = kept.filter(|k| k.index != d.index) {
             lost.push(format!(
-                "{} · Zadana DPI razina: ostaje razina {}, jer razina {} ostaje isključena.",
+                "{} · Zadana: ostaje R{}, jer R{} ostaje isključena",
                 labels::profile_title(p.index),
                 k.index + 1,
                 d.index + 1
@@ -1110,7 +1110,7 @@ pub fn restore_plan(now: &Mouse, copy: &Mouse) -> (Vec<WriteOp>, Vec<String>) {
                 .is_some_and(|p| p.resolutions.iter().any(|r| r.index == *res && r.default));
             if kept {
                 lost.push(format!(
-                    "{} · DPI razina {}: ostaje uključena jer je zadana.",
+                    "{} · R{}: ostaje uključena jer je zadana",
                     labels::profile_title(*profile),
                     res + 1
                 ));

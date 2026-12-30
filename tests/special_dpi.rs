@@ -96,7 +96,7 @@ fn restore_keeps_what_cannot_come_back_and_says_so() {
     assert!(!ops.iter().any(|o| matches!(o, edit::WriteOp::ResolutionDpi { profile: 3, res: 1, .. })), "{ops:?}");
     assert_eq!(ops.len(), 2, "rate and the other level are restored: {ops:?}");
     assert_eq!(lost.len(), 1);
-    assert!(lost[0].contains("Profil 4") && lost[0].contains("2950") && lost[0].contains("Ostaje 3000"), "{lost:?}");
+    assert!(lost[0].contains("Profil 4") && lost[0].contains("2950") && lost[0].contains("ostaje 3000"), "{lost:?}");
 
     let out = edit::restore_first_copy(&bus, Some(&mut HidppMouse::new(bus.hw())), &dir, NOW);
     assert!(out.ok(), "{:?} {:?}", out.error, out.mismatches);
@@ -108,7 +108,7 @@ fn restore_keeps_what_cannot_come_back_and_says_so() {
     assert!(!bus.writes().iter().any(|w| w.contains("2950") || w.contains("2900")), "{:?}", bus.writes());
     // The message never says that everything was restored.
     assert!(!labels::MOUSE_RESTORED_EXCEPT.contains("Miš opet ima postavke"));
-    assert!(labels::MOUSE_RESTORED_EXCEPT.contains("osim"));
+    assert!(labels::MOUSE_RESTORED_EXCEPT.contains("Nije sve"));
 }
 
 /// The value read stays in its place by size (between 2800 and 3000).

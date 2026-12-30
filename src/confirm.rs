@@ -1,6 +1,6 @@
 //! What the confirmation window shows, as plain data (so it can be tested without GTK).
 //!
-//! One `Row` per change that is written: an icon and a short name, the old and the new value
+//! One `Row` (a tile) per change that is written: icons and a short tag, the old and the new value
 //! (a number, a colour circle, an icon or short text), the full sentence for screen readers and,
 //! under a change that cannot be undone, an orange warning. Rows are grouped by profile; every
 //! group has the profile's circle in its current lighting.
@@ -29,7 +29,13 @@ pub enum Val {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
+    /// Icon in the tile's corner (empty = none, the tag says it all).
     pub icon: &'static str,
+    /// What else the change is about, next to the first icon (effect, brightness, speed).
+    pub kind: Option<&'static str>,
+    /// Short text next to the icons: "R4", "G6", a headset zone.
+    pub tag: String,
+    /// Full name (tooltip of the tile).
     pub name: String,
     pub old: Val,
     pub new: Val,
@@ -38,7 +44,7 @@ pub struct Row {
     pub new_tip: String,
     /// Accessible name: "Logo: iz #FFDC00 u #E01B24".
     pub sentence: String,
-    /// "2950 se poslije ne može vratiti."
+    /// "Nema povratka na 2950"
     pub warn: Option<String>,
 }
 
@@ -66,14 +72,25 @@ impl Device {
     }
 }
 
+/// The profile the mouse uses, as shown in the window's top corner.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Used {
+    /// Its number (counted from 0) and lighting; `None` = the mouse could not be read.
+    pub profile: Option<(u32, Vec<Look>)>,
+    /// Something is written to a profile the mouse does not use (or that is not known).
+    pub other: bool,
+}
+
 /// The whole confirmation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sheet {
     pub device: Device,
     /// "Vrati prvu kopiju" (button "Vrati" with the hist icon) instead of "Zapiši".
     pub restoring: bool,
-    /// "Miš koristi profil 4, a ovo se zapisuje u profil 1." (stays visible above the list).
+    /// "Miš koristi profil 4, a ovo se zapisuje u profil 1." (tooltip of the mark below).
     pub warning: Option<String>,
+    /// The profile the mouse uses (mouse only).
+    pub used: Option<Used>,
     pub groups: Vec<Group>,
     /// Restore: values that cannot come back (which, and what stays).
     pub notes: Vec<String>,
@@ -88,9 +105,9 @@ impl Sheet {
     }
 }
 
-/// "Vrijednost 2950 …" for rows: shorter, as in izgled/potvrda.png.
+/// Under a change that cannot be undone.
 pub fn lost_short(value: &str) -> String {
-    format!("{value} se poslije ne može vratiti.")
+    format!("Nema povratka na {value}")
 }
 
 fn led_icon(i: u32) -> &'static str {
@@ -159,8 +176,10 @@ pub fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
     let led = |i: u32| p.and_then(|p| p.leds.iter().find(|l| l.index == i));
     let q = || "?".to_string();
     let lost = |i: u32| res(i).filter(|r| !r.disabled && levels::is_special(r)).map(|r| lost_short(&r.dpi.label()));
-    let num = |old: String, new: String, unit: &str, icon: &'static str, name: String| Row {
+    let num = |old: String, new: String, unit: &str, icon: &'static str, tag: String, name: String| Row {
         icon,
+        kind: None,
+        tag,
         sentence: sentence(&name, &format!("{old}{unit}"), &format!("{new}{unit}")),
         name,
         old_tip: format!("{old}{unit}"),
@@ -171,12 +190,12 @@ pub fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
     };
     match op {
         WriteOp::ReportRate { hz, .. } => {
-            let mut r = num(p.and_then(|p| p.report_rate).map(|v| v.to_string()).unwrap_or_else(q), hz.to_string(), " Hz", "bolt", "Brzina".into());
+            let mut r = num(p.and_then(|p| p.report_rate).map(|v| v.to_string()).unwrap_or_else(q), hz.to_string(), " Hz", "bolt", String::new(), "Brzina".into());
             r.sentence = r.sentence.replacen("Brzina", "Brzina javljanja", 1);
             r
         }
         WriteOp::ResolutionDpi { res: i, dpi, .. } => {
-            let mut r = num(res(*i).map(|r| r.dpi.label()).unwrap_or_else(q), dpi.label(), " DPI", "gauge", format!("Razina {}", i + 1));
+            let mut r = num(res(*i).map(|r| r.dpi.label()).unwrap_or_else(q), dpi.label(), " DPI", "gauge", format!("R{}", i + 1), format!("Razina {}", i + 1));
             r.warn = lost(*i);
             if let Some(w) = &r.warn {
                 r.sentence = format!("{}. {w}", r.sentence);
@@ -192,7 +211,7 @@ pub fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
             if let Some(w) = &warn {
                 s = format!("{s}. {w}");
             }
-            Row { icon: "gauge", name, old: Val::Icon(oi), new: Val::Icon(ni), old_tip: ot.into(), new_tip: nt.into(), sentence: s, warn }
+            Row { icon: "gauge", kind: None, tag: format!("R{}", i + 1), name, old: Val::Icon(oi), new: Val::Icon(ni), old_tip: ot.into(), new_tip: nt.into(), sentence: s, warn }
         }
         WriteOp::ResolutionDefault { res: i, .. } | WriteOp::ResolutionActive { res: i, .. } => {
             let default = matches!(op, WriteOp::ResolutionDefault { .. });
@@ -203,6 +222,8 @@ pub fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
             let name = if default { "Zadana razina" } else { "Aktivna razina" };
             Row {
                 icon: if default { "star" } else { "gauge" },
+                kind: None,
+                tag: String::new(),
                 name: name.into(),
                 old: Val::Num(old.map(|r| format!("R{}", r.index + 1)).unwrap_or_else(q)),
                 new: Val::Num(format!("R{}", i + 1)),
@@ -217,8 +238,7 @@ pub fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
             let (old, old_tip) = old_m.as_ref().map(action).unwrap_or((Val::Text(q()), q()));
             let (new, new_tip) = action(mapping);
             let name = art::mouse_button_short(*button);
-            let icon = old_m.as_ref().and_then(art::action_icon).unwrap_or("mouse");
-            Row { icon, sentence: sentence(&name, &old_tip, &new_tip), name, old, new, old_tip, new_tip, warn: None }
+            Row { icon: "", kind: None, tag: name.clone(), sentence: sentence(&name, &old_tip, &new_tip), name, old, new, old_tip, new_tip, warn: None }
         }
         WriteOp::LedMode { led: i, mode, .. } => {
             let name = format!("{} · efekt", labels::g502_led_name(*i));
@@ -227,6 +247,8 @@ pub fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
             let new_tip = labels::led_mode_text(*mode);
             Row {
                 icon: led_icon(*i),
+                kind: None,
+                tag: String::new(),
                 sentence: sentence(&format!("{}, efekt", labels::g502_led_name(*i)), &old_tip, &new_tip),
                 name,
                 old: Val::Icon(old.map(mode_icon).unwrap_or("off")),
@@ -243,6 +265,8 @@ pub fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
             let new_tip = art::hex(*color);
             Row {
                 icon: led_icon(*i),
+                kind: None,
+                tag: String::new(),
                 sentence: sentence(&name, &old_tip, &new_tip),
                 name,
                 old: old.map(|c| Val::Look(Look::Color(c))).unwrap_or(Val::Text(q())),
@@ -257,6 +281,8 @@ pub fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
             let new = percent(*brightness);
             Row {
                 icon: led_icon(*i),
+                kind: Some("sun"),
+                tag: String::new(),
                 name: format!("{} · svjetlina", labels::g502_led_name(*i)),
                 sentence: sentence(&format!("{}, svjetlina", labels::g502_led_name(*i)), &old, &new),
                 old_tip: old.clone(),
@@ -270,7 +296,9 @@ pub fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
             let old = led(*i).map(|l| seconds(l.duration_ms)).unwrap_or_else(q);
             let new = seconds(*ms);
             Row {
-                icon: "timer",
+                icon: led_icon(*i),
+                kind: Some("timer"),
+                tag: String::new(),
                 name: format!("{} · trajanje", labels::g502_led_name(*i)),
                 sentence: sentence(&format!("{}, trajanje", labels::g502_led_name(*i)), &old, &new),
                 old_tip: old.clone(),
@@ -283,7 +311,7 @@ pub fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
         WriteOp::ProfileActive { profile } => {
             let old = from.active_profile().map(|p| (p.index + 1).to_string()).unwrap_or_else(q);
             let new = (profile + 1).to_string();
-            num(old, new, "", "user", "Aktivni profil".into())
+            num(old, new, "", "user", String::new(), "Aktivni profil".into())
         }
     }
 }
@@ -304,6 +332,10 @@ pub fn mouse_sheet(from: &Mouse, to: &Mouse, ops: &[WriteOp], used: Option<u32>,
         device: Device::Mouse,
         restoring,
         warning: if restoring { None } else { labels::write_target_note(&written, used) },
+        used: Some(Used {
+            profile: used.map(|u| (u, from.profiles.iter().find(|p| p.index == u).map(art::profile_looks).unwrap_or_else(|| vec![Look::Off]))),
+            other: written.iter().any(|p| Some(*p) != used),
+        }),
         groups,
         notes,
     }
@@ -315,9 +347,9 @@ pub fn write_sheet(base: &Mouse, edited: &Mouse, used: Option<u32>) -> Sheet {
 }
 
 /// The confirmation for the mouse's "Vrati prvu kopiju" (what can come back, and what cannot).
-pub fn mouse_restore_sheet(now: &Mouse, copy: &Mouse) -> Sheet {
+pub fn mouse_restore_sheet(now: &Mouse, copy: &Mouse, used: Option<u32>) -> Sheet {
     let (ops, lost) = edit::restore_plan(now, copy);
-    mouse_sheet(now, copy, &ops, None, true, lost)
+    mouse_sheet(now, copy, &ops, used, true, lost)
 }
 
 /// Icon of a headset lighting effect (the same icons as the mouse's effects).
@@ -342,10 +374,13 @@ pub fn light_rows(name: &str, now: &Light, copy: &Light) -> Vec<Row> {
     let mut rows = Vec::new();
     // No logo icon: the headset has no light in its logo.
     let icon = "sun";
+    let tag = name.to_string();
     if now.effect != copy.effect {
         let (o, n) = (g733::effect_name(now.effect), g733::effect_name(copy.effect));
         rows.push(Row {
             icon,
+            kind: None,
+            tag: tag.clone(),
             name: format!("{name} · efekt"),
             sentence: sentence(&format!("{name}, efekt"), &o, &n),
             old: Val::Icon(effect_icon(now.effect)),
@@ -361,6 +396,8 @@ pub fn light_rows(name: &str, now: &Light, copy: &Light) -> Vec<Row> {
         let n = art::hex(copy.color());
         rows.push(Row {
             icon,
+            kind: None,
+            tag: tag.clone(),
             name: name.to_string(),
             sentence: sentence(name, &o, &n),
             old: match old {
@@ -379,6 +416,8 @@ pub fn light_rows(name: &str, now: &Light, copy: &Light) -> Vec<Row> {
             let n = format!("{b}%");
             rows.push(Row {
                 icon,
+                kind: None,
+                tag: tag.clone(),
                 name: format!("{name} · svjetlina"),
                 sentence: sentence(&format!("{name}, svjetlina"), &o, &n),
                 old: Val::Text(o.clone()),
@@ -392,7 +431,9 @@ pub fn light_rows(name: &str, now: &Light, copy: &Light) -> Vec<Row> {
     if copy.uses_brightness() && now.period_ms() != copy.period_ms() {
         let (o, n) = (seconds(now.period_ms() as u32), seconds(copy.period_ms() as u32));
         rows.push(Row {
-            icon: "timer",
+            icon,
+            kind: Some("timer"),
+            tag: tag.clone(),
             name: format!("{name} · brzina"),
             sentence: sentence(&format!("{name}, brzina"), &o, &n),
             old: Val::Text(o.clone()),
@@ -407,6 +448,8 @@ pub fn light_rows(name: &str, now: &Light, copy: &Light) -> Vec<Row> {
         let (o, n) = (g733::light_text(now), g733::light_text(copy));
         rows.push(Row {
             icon,
+            kind: None,
+            tag,
             name: name.to_string(),
             sentence: sentence(name, &o, &n),
             old: Val::Icon(effect_icon(now.effect)),
@@ -427,6 +470,8 @@ pub fn headset_restore_sheet(now: &G733State, copy: &G733State) -> Sheet {
             let (o, n) = (g733::eq_text(a), g733::eq_text(b));
             rows.push(Row {
                 icon: "flat",
+                kind: None,
+                tag: String::new(),
                 name: "Ekvilizator".into(),
                 sentence: sentence("Ekvilizator", &o, &n),
                 old: Val::Eq(a.clone()),
@@ -441,6 +486,8 @@ pub fn headset_restore_sheet(now: &G733State, copy: &G733State) -> Sheet {
         if a != b {
             rows.push(Row {
                 icon: "ear",
+                kind: None,
+                tag: String::new(),
                 name: "Vlastiti glas".into(),
                 sentence: sentence("Vlastiti glas", &a.to_string(), &b.to_string()),
                 old: Val::Num(a.to_string()),
@@ -456,6 +503,8 @@ pub fn headset_restore_sheet(now: &G733State, copy: &G733State) -> Sheet {
             let (o, n) = (g733::auto_off_text(a), g733::auto_off_text(b));
             rows.push(Row {
                 icon: "timer",
+                kind: None,
+                tag: String::new(),
                 name: "Gašenje".into(),
                 sentence: sentence("Gašenje", &o, &n),
                 old: Val::Text(o.clone()),
@@ -488,11 +537,12 @@ pub fn headset_restore_sheet(now: &G733State, copy: &G733State) -> Sheet {
     if copy.lights.iter().any(|(z, _)| now.light(*z).is_none()) {
         unread.push("Rasvjeta");
     }
-    let notes = unread.iter().map(|n| format!("{n}: sada se ne može pročitati, pa se možda neće vratiti.")).collect();
+    let notes = unread.iter().map(|n| format!("{n}: možda se neće vratiti")).collect();
     Sheet {
         device: Device::Headset,
         restoring: true,
         warning: None,
+        used: None,
         groups: vec![Group { profile: None, looks: Vec::new(), rows }],
         notes,
     }
