@@ -27,8 +27,8 @@ fn reads_the_real_state_of_the_headset() {
     assert_eq!(s.sidetone, Some(0));
     assert_eq!(s.auto_off, Some(30));
     assert_eq!(s.zones.len(), 2);
-    assert_eq!(g733::zone_name(&s.zones[0]), "Logo");
-    assert_eq!(g733::zone_name(&s.zones[1]), "Trake");
+    assert_eq!(g733::zone_name(&s.zones[0]), "Donje ledice");
+    assert_eq!(g733::zone_name(&s.zones[1]), "Gornje ledice");
     assert_eq!(s.light(0).unwrap().effect, EFFECT_STATIC);
     let strips = s.light(1).unwrap();
     assert_eq!(strips.effect, EFFECT_BREATHE);
@@ -333,4 +333,55 @@ fn switched_off_via_hidpp10_error_is_offline_too() {
     let mut h = session(f);
     assert!(matches!(g733::read_state(&mut h), Err(ReadError::Offline(_))));
     assert_eq!(h.transport.sent.len(), 1, "stops after the first refused request");
+}
+
+#[test]
+fn the_charge_state_is_read_with_the_measurement_function_only() {
+    use lhub::g733::Charge;
+    for (flag, want) in [
+        (0x01, Some(Charge::Discharging)),
+        (0x03, Some(Charge::Charging)),
+        (0x07, Some(Charge::Full)),
+        (0x0F, None),
+    ] {
+        let mut f = FakeG733::new();
+        f.power = [0x10, 0x04, flag];
+        let mut h = Hidpp::new(f);
+        assert_eq!(g733::read_charge(&mut h).unwrap(), want, "flag 0x{flag:02X}");
+        let calls = h.transport.calls_to(0x1F20);
+        assert!(calls.len() == 1 && calls[0].0 == 0, "{calls:?}");
+    }
+}
+
+/// The headset reports power changes by itself with software ID 0: that is not our reply.
+#[test]
+fn a_power_event_is_not_taken_for_the_reply() {
+    let mut f = FakeG733::new();
+    f.faults.power_event = Some([0x10, 0x68, 0x07]);
+    let mut h = Hidpp::new(f);
+    assert_eq!(g733::read_charge(&mut h).unwrap(), Some(g733::Charge::Discharging));
+}
+
+#[test]
+fn an_effect_the_zone_does_not_have_makes_the_copy_incomplete() {
+    let d = dir("unknown-effect");
+    let mut h = Hidpp::new(FakeG733::new());
+    let mut odd = g733::read_state(&mut h).unwrap();
+    odd.lights[0].1.effect = 0xFFFF;
+    assert!(!odd.complete());
+    assert!(g733::ensure_first_copy(&d, &odd).is_err());
+    assert!(!g733::first_copy_path(&d).exists());
+}
+
+#[test]
+fn a_first_copy_of_another_format_is_refused() {
+    let d = dir("format");
+    let mut h = Hidpp::new(FakeG733::new());
+    assert!(g733::apply(&mut h, &d, &Change::Sidetone(25)).ok());
+    let p = g733::first_copy_path(&d);
+    let t = std::fs::read_to_string(&p).unwrap().replace("\"format\": 1", "\"format\": 99");
+    std::fs::write(&p, t).unwrap();
+    assert!(g733::load_first_copy(&d).is_err());
+    let out = g733::apply(&mut h, &d, &Change::Sidetone(30));
+    assert!(!out.ok() && h.transport.sidetone == 25, "{out:?}");
 }

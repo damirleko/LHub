@@ -184,6 +184,47 @@ pub struct Led {
     pub duration_ms: u32,
 }
 
+// What a full read of a G502 HERO holds.
+const PROFILES: usize = 5;
+const LEVELS: usize = 5;
+const BUTTONS: usize = 11;
+const LEDS: usize = 2;
+
+impl Mouse {
+    /// Every profile with all its levels, buttons and lights; a partial read or file is not.
+    pub fn complete(&self) -> bool {
+        self.profiles.len() == PROFILES
+            && self.profiles.iter().all(|p| p.resolutions.len() == LEVELS && p.buttons.len() == BUTTONS && p.leds.len() == LEDS)
+    }
+
+    /// Equal apart from the object paths, which change with the hidraw number after replugging.
+    pub fn same_settings(&self, other: &Mouse) -> bool {
+        let strip = |m: &Mouse| {
+            let mut m = m.clone();
+            m.path.clear();
+            for p in &mut m.profiles {
+                p.path.clear();
+                p.resolutions.iter_mut().for_each(|r| r.path.clear());
+                p.buttons.iter_mut().for_each(|b| b.path.clear());
+                p.leds.iter_mut().for_each(|l| l.path.clear());
+            }
+            m
+        };
+        strip(self) == strip(other)
+    }
+
+    /// Takes the object paths of `fresh`, which has the same settings.
+    pub fn take_paths_from(&mut self, fresh: &Mouse) {
+        self.path.clone_from(&fresh.path);
+        for (p, f) in self.profiles.iter_mut().zip(&fresh.profiles) {
+            p.path.clone_from(&f.path);
+            p.resolutions.iter_mut().zip(&f.resolutions).for_each(|(a, b)| a.path.clone_from(&b.path));
+            p.buttons.iter_mut().zip(&f.buttons).for_each(|(a, b)| a.path.clone_from(&b.path));
+            p.leds.iter_mut().zip(&f.leds).for_each(|(a, b)| a.path.clone_from(&b.path));
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Reading
 // ---------------------------------------------------------------------------

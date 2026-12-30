@@ -5,6 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use lhub::g733::{self, ReadError};
 use lhub::headset::{self, CommandRunner, SystemRunner};
 
 #[test]
@@ -31,5 +32,21 @@ fn headsetcontrol_waits_for_the_headset_lock() {
     assert!(start.elapsed() >= Duration::from_millis(250), "{:?}", start.elapsed());
     assert_eq!(out.stdout.trim(), "ran");
     holder.join().unwrap();
+
+    // A lock that stays taken is "busy", not a headset that answers wrongly. The node does not
+    // exist: nothing is opened before the lock.
+    let (tx, rx) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let _lock = headset::lock_headset().unwrap();
+        tx.send(()).unwrap();
+        released.recv().unwrap();
+    });
+    rx.recv().unwrap();
+    let Err(err) = g733::open_nodes(vec![d.join("no-such-node")]) else { panic!("opened") };
+    release.send(()).unwrap();
+    holder.join().unwrap();
+    assert_eq!(err, ReadError::Busy);
+    assert_eq!(err.text(), headset::BUSY);
     std::fs::remove_dir_all(d).unwrap();
 }

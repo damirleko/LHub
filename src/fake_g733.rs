@@ -23,6 +23,8 @@ pub struct FakeFaults {
     pub writes_ignored: bool,
     /// Feature IDs answered with a HID++ 2.0 error reply.
     pub error_on: Vec<u16>,
+    /// A power event the headset sends by itself (software ID 0) before the reply.
+    pub power_event: Option<[u8; 3]>,
 }
 
 pub struct FakeG733 {
@@ -31,6 +33,8 @@ pub struct FakeG733 {
     pub eq: [i8; 10],
     pub sidetone: u8,
     pub auto_off: u8,
+    /// Reply of 0x1F20 function 0: millivolts (big-endian) and the state flag.
+    pub power: [u8; 3],
     /// Per zone: (location, effect ids by slot, current slot, params)
     pub zones: Vec<(u16, Vec<u16>, u8, [u8; 10])>,
     /// Lights stored permanently (last write with persist byte 1), per zone.
@@ -65,6 +69,7 @@ impl FakeG733 {
             eq: [0; 10],
             sidetone: 0,
             auto_off: 30,
+            power: [0x0F, 0x3C, 0x01],
             zones: vec![
                 (0x0002, effects.clone(), 1, [0x00, 0xB6, 0xFF, 0, 0, 0, 0, 0, 0, 0]),
                 (0x0001, effects, 2, [0x00, 0xB6, 0xFF, 0x0F, 0xA0, 0, 100, 0, 0, 0]),
@@ -154,6 +159,7 @@ impl FakeG733 {
                     self.sidetone = p[0];
                 }
             }
+            (0x1F20, 0) => r[..3].copy_from_slice(&self.power),
             (0x1F20, 1) => r[0] = self.auto_off,
             (0x1F20, 2) => {
                 if write {
@@ -236,6 +242,12 @@ impl HidTransport for FakeG733 {
         // A notification that has nothing to do with the request comes first sometimes.
         if self.sent.len() % 3 == 0 {
             let mut n = vec![0x11, 0xFF, 0x03, 0x00];
+            n.resize(20, 0);
+            self.replies.push_back(n);
+        }
+        if let Some(event) = self.faults.power_event {
+            let mut n = vec![0x11, 0xFF, index, 0x00];
+            n.extend(event);
             n.resize(20, 0);
             self.replies.push_back(n);
         }

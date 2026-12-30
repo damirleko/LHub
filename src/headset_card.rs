@@ -1,5 +1,5 @@
 //! The "Slušalice" tab (step 4f look, izgled/slusalice.png): the G733 drawing in its lighting
-//! colours, tiles for the strips, the logo and auto power-off on the right, the sidetone at the
+//! colours, tiles for the upper and lower LEDs and auto power-off on the right, the sidetone at the
 //! microphone, the equalizer presets and the 10-band equalizer below. Battery from
 //! headsetcontrol, everything else over HID++ 2.0. "Čisti mikrofon" under the sidetone is a
 //! PipeWire filter on the computer (`lhub::mic`), so it works with the headset off too.
@@ -66,6 +66,8 @@ thread_local! {
     static RESULT: RefCell<Vec<(String, &'static str)>> = const { RefCell::new(Vec::new()) };
     /// Changes being written right now.
     static SENDING: RefCell<Vec<Change>> = const { RefCell::new(Vec::new()) };
+    /// The error of the last save of "Moj": a write that succeeds does not take it away.
+    static MY_EQ_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The message shown says only that the headset was off and nothing was written: it goes by
     /// itself when the headset is back.
     static ONLY_OFF: Cell<bool> = const { Cell::new(false) };
@@ -126,7 +128,10 @@ pub fn hold_sending(ui: &Ui, changes: Vec<Change>) {
 pub fn waiting() -> bool {
     QUEUE.with(|q| !q.borrow().is_empty())
         || RESTORE.with(|r| r.borrow().is_some())
-        || MIC.with(|m| m.borrow().running.is_some_and(|op| op != MicOp::Read))
+        || MIC.with(|m| {
+            let m = m.borrow();
+            m.running.is_some_and(|op| op != MicOp::Read) || m.pending.is_some()
+        })
 }
 
 /// Tests never send anything: what would be sent is only noted. True when noted.
@@ -212,6 +217,8 @@ pub fn poll_with(ui: &Rc<Ui>, reader: Reader) -> bool {
         return false;
     }
     POLLS.with(|p| p.set(p.get() + 1));
+    // The clean microphone too: the filter or the default source can change without us.
+    mic_run(ui, MicOp::Read);
     // Busy (without greying anything): a write asked for meanwhile waits in the queue.
     ui.headset_busy.set(true);
     let u = ui.clone();
@@ -402,9 +409,9 @@ fn current_light(ui: &Ui, zone: u8) -> Option<Light> {
 }
 
 fn sorted_zones(s: &G733State) -> Vec<g733::Zone> {
-    // Strips first, then logo (as in the picture).
+    // The upper LEDs first, then the lower ones (as in the picture).
     let mut zones = s.zones.clone();
-    zones.sort_by_key(|z| if g733::zone_name(z) == "Trake" { 0 } else { 1 });
+    zones.sort_by_key(g733::zone_place);
     zones
 }
 
@@ -604,9 +611,14 @@ fn render_cards(ui: &Rc<Ui>) {
     let mut sidetone: Option<gtk::Widget> = None;
     if let Some(s) = &shown {
         for z in sorted_zones(s) {
-            let anchor = if g733::zone_name(&z) == "Trake" { (905.0, 1125.0) } else { (1195.0, 1320.0) };
+            // The line ends on the zone's segment of the right earcup.
+            let anchor = match g733::zone_place(&z) {
+                g733::ZonePlace::Upper => Some((905.0, 1125.0)),
+                g733::ZonePlace::Lower => Some((797.0, 1388.0)),
+                g733::ZonePlace::Other(_) => None,
+            };
             if let Some(t) = light_tile(ui, s, &z, &mut up) {
-                tiles_right.push((t.upcast(), Some(anchor)));
+                tiles_right.push((t.upcast(), anchor));
             }
         }
         if let Some(t) = timer_tile(ui, s, &mut up) {
@@ -842,57 +854,129 @@ fn on_release(scale: &gtk::Scale, f: impl Fn(f64) + 'static) {
     for c in &wheel {
         scale.remove_controller(c);
     }
-    let touched = Rc::new(Cell::new(false));
-    // A key is down on this slider: it writes only when the key is let go.
-    let key = Rc::new(Cell::new(false));
-    let (t, k) = (touched.clone(), key.clone());
-    scale.connect_value_changed(move |_| {
-        if !syncing() {
-            t.set(true);
-            if k.get() {
-                DRAGGING.with(|d| d.set(true));
-            }
-        }
-    });
+    let hold =
+        Rc::new(Hold { touched: Cell::new(false), key: Cell::new(false), pointer: Cell::new(false), f: Box::new(f) });
+    let h = hold.clone();
+    scale.connect_value_changed(move |_| h.moved());
     let focus = gtk::EventControllerFocus::new();
-    let k = key.clone();
+    let h = hold.clone();
+    let weak = scale.downgrade();
     focus.connect_leave(move |_| {
-        // The key will be let go elsewhere.
-        if k.replace(false) {
-            DRAGGING.with(|d| d.set(false));
+        if let Some(s) = weak.upgrade() {
+            Hold::focus_left(&h, &s);
         }
     });
     scale.add_controller(focus);
-    let f = Rc::new(f);
+    // Locked or taken off the page while held: no release will come.
+    let h = hold.clone();
+    scale.connect_sensitive_notify(move |s| {
+        if !s.get_sensitive() {
+            h.let_go();
+        }
+    });
+    let h = hold.clone();
+    scale.connect_unmap(move |_| h.let_go());
     let events = gtk::EventControllerLegacy::new();
     events.set_propagation_phase(gtk::PropagationPhase::Capture);
     let weak = scale.downgrade();
+    let h = hold.clone();
     events.connect_event(move |_, ev| {
-        if matches!(ev.event_type(), gtk::gdk::EventType::ButtonPress | gtk::gdk::EventType::TouchBegin) {
-            DRAGGING.with(|d| d.set(true));
-        }
-        match ev.event_type() {
-            gtk::gdk::EventType::KeyPress => key.set(true),
-            gtk::gdk::EventType::KeyRelease if key.replace(false) => DRAGGING.with(|d| d.set(false)),
-            _ => {}
-        }
-        let released = matches!(
-            ev.event_type(),
-            gtk::gdk::EventType::ButtonRelease | gtk::gdk::EventType::TouchEnd | gtk::gdk::EventType::KeyRelease
-        );
-        if matches!(ev.event_type(), gtk::gdk::EventType::ButtonRelease | gtk::gdk::EventType::TouchEnd | gtk::gdk::EventType::TouchCancel) {
-            DRAGGING.with(|d| d.set(false));
-        }
-        if released && touched.replace(false) {
-            if let Some(s) = weak.upgrade() {
-                let v = s.value();
-                let f = f.clone();
-                glib::idle_add_local_once(move || f(v));
-            }
+        if let Some(s) = weak.upgrade() {
+            Hold::event(&h, ev.event_type(), &s);
         }
         glib::Propagation::Proceed
     });
     scale.add_controller(events);
+    #[cfg(test)]
+    HOLDS.with(|m| m.borrow_mut().push((scale.downgrade(), hold)));
+}
+
+/// What `on_release` knows about one slider.
+struct Hold {
+    /// Moved by the person and not yet given on.
+    touched: Cell<bool>,
+    /// A key is down on this slider: it writes only when the key is let go.
+    key: Cell<bool>,
+    /// The mouse button or a finger holds it.
+    pointer: Cell<bool>,
+    f: Box<dyn Fn(f64)>,
+}
+
+impl Hold {
+    fn moved(&self) {
+        if !syncing() {
+            self.touched.set(true);
+            if self.key.get() {
+                DRAGGING.with(|d| d.set(true));
+            }
+        }
+    }
+
+    fn focus_left(this: &Rc<Hold>, scale: &gtk::Scale) {
+        // The key will be let go elsewhere (Tab), so what it moved goes out now.
+        if this.key.replace(false) {
+            DRAGGING.with(|d| d.set(false));
+            if scale.is_sensitive() && scale.is_mapped() {
+                Hold::send(this, scale);
+            }
+        }
+    }
+
+    fn let_go(&self) {
+        // Both are cleared, so no `||`.
+        if self.key.replace(false) | self.pointer.replace(false) {
+            self.touched.set(false);
+            DRAGGING.with(|d| d.set(false));
+        }
+    }
+
+    fn event(this: &Rc<Hold>, kind: gdk::EventType, scale: &gtk::Scale) {
+        use gdk::EventType as E;
+        match kind {
+            E::ButtonPress | E::TouchBegin => {
+                this.pointer.set(true);
+                DRAGGING.with(|d| d.set(true));
+            }
+            E::KeyPress => this.key.set(true),
+            E::KeyRelease if this.key.replace(false) => DRAGGING.with(|d| d.set(false)),
+            E::ButtonRelease | E::TouchEnd | E::TouchCancel | E::GrabBroken => {
+                this.pointer.set(false);
+                DRAGGING.with(|d| d.set(false));
+            }
+            _ => {}
+        }
+        if matches!(kind, E::ButtonRelease | E::TouchEnd | E::KeyRelease) {
+            Hold::send(this, scale);
+        }
+    }
+
+    fn send(this: &Rc<Hold>, scale: &gtk::Scale) {
+        if this.touched.replace(false) {
+            let (v, h) = (scale.value(), this.clone());
+            glib::idle_add_local_once(move || (h.f)(v));
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static HOLDS: RefCell<Vec<(glib::WeakRef<gtk::Scale>, Rc<Hold>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A press or release on a slider, as the pointer or the keyboard would send it.
+#[cfg(test)]
+pub fn slider_event(scale: &gtk::Scale, kind: gdk::EventType) {
+    let hold = HOLDS.with(|m| {
+        let mut m = m.borrow_mut();
+        m.retain(|(w, _)| w.upgrade().is_some());
+        m.iter().find(|(w, _)| w.upgrade().as_ref() == Some(scale)).map(|(_, h)| h.clone())
+    });
+    Hold::event(&hold.expect("slider with on_release"), kind, scale);
+}
+
+#[cfg(test)]
+pub fn is_dragging() -> bool {
+    DRAGGING.with(|d| d.get())
 }
 
 fn set_on(b: &impl IsA<gtk::Widget>, on: bool) {
@@ -928,7 +1012,7 @@ fn tile_box() -> gtk::Box {
     t
 }
 
-/// Strips or logo: colour circle, the four effects, and brightness for breathing/cycling.
+/// Upper or lower LEDs: colour circle, the four effects, and brightness for breathing/cycling.
 fn light_tile(ui: &Rc<Ui>, s: &G733State, z: &g733::Zone, up: &mut Vec<Updater>) -> Option<gtk::Box> {
     let light = s.light(z.index).cloned()?;
     let zi = z.index;
@@ -1110,7 +1194,7 @@ fn mic_tile(ui: &Rc<Ui>, s: &G733State, up: &mut Vec<Updater>) -> Option<gtk::Bo
 // ---------------------------------------------------------------------------
 
 /// Widget name of the tile; it stays usable while the headset is off.
-const CLEAN_MIC: &str = "mic-clean";
+const CLEAN_MIC: &str = "k-mic-clean";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MicOp {
@@ -1126,7 +1210,13 @@ pub type MicIo = fn(MicOp) -> (Result<(), String>, MicStatus);
 #[cfg_attr(test, allow(dead_code))]
 fn system_mic(op: MicOp) -> (Result<(), String>, MicStatus) {
     let Some(paths) = MicPaths::system() else {
-        let none = MicStatus { on: false, threshold: mic::DEFAULT_THRESHOLD, available: false };
+        let none = MicStatus {
+            on: false,
+            present: false,
+            problem: None,
+            threshold: mic::DEFAULT_THRESHOLD,
+            available: false,
+        };
         return (Err("HOME nije postavljen.".into()), none);
     };
     let runner = SystemRunner::default();
@@ -1143,7 +1233,7 @@ fn system_mic(op: MicOp) -> (Result<(), String>, MicStatus) {
 #[cfg_attr(test, allow(dead_code))]
 fn demo_mic(_: MicOp) -> (Result<(), String>, MicStatus) {
     let on = std::env::var_os("LHUB_DEMO_CISTI").is_some();
-    (Ok(()), MicStatus { on, threshold: mic::DEFAULT_THRESHOLD, available: true })
+    (Ok(()), MicStatus { on, present: on, problem: None, threshold: mic::DEFAULT_THRESHOLD, available: true })
 }
 
 /// Tests can never reach the real sound system.
@@ -1164,20 +1254,36 @@ struct Mic {
     /// The slider; written to the filter only while it is on.
     level: u8,
     running: Option<MicOp>,
+    /// The newest change asked for while another one (or a read) was running.
+    pending: Option<MicOp>,
     /// The error line shown for the last change.
     error: Option<String>,
 }
 
+impl Mic {
+    const fn new() -> Mic {
+        Mic { status: None, level: mic::DEFAULT_THRESHOLD, running: None, pending: None, error: None }
+    }
+
+    /// The switch being turned, now or next (true = on).
+    fn switching(&self) -> Option<bool> {
+        [self.pending, self.running].into_iter().flatten().find_map(|op| match op {
+            MicOp::On(_) => Some(true),
+            MicOp::Off => Some(false),
+            MicOp::Read | MicOp::Level(_) => None,
+        })
+    }
+}
+
 thread_local! {
-    static MIC: RefCell<Mic> =
-        const { RefCell::new(Mic { status: None, level: mic::DEFAULT_THRESHOLD, running: None, error: None }) };
+    static MIC: RefCell<Mic> = const { RefCell::new(Mic::new()) };
     /// Puts `MIC` into the tile now on the page.
     static MIC_SHOW: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
 }
 
 #[cfg(test)]
 pub fn forget_mic() {
-    MIC.with(|m| *m.borrow_mut() = Mic { status: None, level: mic::DEFAULT_THRESHOLD, running: None, error: None });
+    MIC.with(|m| *m.borrow_mut() = Mic::new());
 }
 
 fn show_mic() {
@@ -1186,16 +1292,36 @@ fn show_mic() {
     }
 }
 
-/// One change or read at a time, outside the window's thread. Asked again meanwhile: ignored (the
-/// controls are off then).
+/// One change or read at a time, outside the window's thread. A change asked for while a read or
+/// a new level is written goes right after it (only the newest one); while the filter is switched
+/// on or off nothing else is taken (the controls are locked then).
 pub fn mic_run(ui: &Rc<Ui>, op: MicOp) {
-    let busy = MIC.with(|m| m.borrow().running.is_some());
-    if busy || (op != MicOp::Read && demo_refused(ui)) {
+    if op != MicOp::Read && demo_refused(ui) {
         show_mic();
         return;
     }
-    MIC.with(|m| m.borrow_mut().running = Some(op));
+    let free = MIC.with(|m| {
+        let mut m = m.borrow_mut();
+        match m.running {
+            None => {
+                m.running = Some(op);
+                true
+            }
+            Some(MicOp::Read | MicOp::Level(_)) if op != MicOp::Read && m.switching().is_none() => {
+                m.pending = Some(op);
+                false
+            }
+            Some(_) => false,
+        }
+    });
     show_mic();
+    if free {
+        mic_start(ui, op);
+    }
+}
+
+/// `running` is already `op`.
+fn mic_start(ui: &Rc<Ui>, op: MicOp) {
     let io = mic_io();
     let u = ui.clone();
     glib::spawn_future_local(async move {
@@ -1204,30 +1330,39 @@ pub fn mic_run(ui: &Rc<Ui>, op: MicOp) {
             Ok((done, status)) => (done, Some(status)),
             Err(_) => (Err("Promjena mikrofona je neočekivano prekinuta.".to_string()), None),
         };
-        let old = MIC.with(|m| {
+        let (old, next) = MIC.with(|m| {
             let mut m = m.borrow_mut();
-            m.running = None;
+            let next = m.pending.take();
             if let Some(s) = status {
-                // Off, nothing is stored: the slider stays where it was put.
-                if s.on || s.threshold != mic::DEFAULT_THRESHOLD {
+                // Only a running filter says where the slider is; otherwise it stays where it was
+                // put (what was stored is taken once). With a change waiting, this is old news.
+                if next.is_none() && (s.on || (m.status.is_none() && s.present)) {
                     m.level = s.threshold;
                 }
                 m.status = Some(s);
             }
-            if op == MicOp::Read {
-                return None;
-            }
-            std::mem::replace(&mut m.error, done.clone().err())
+            // A new level is only for a filter that runs; it takes the newest one.
+            m.running = match next {
+                Some(MicOp::Level(_)) if !m.status.is_some_and(|s| s.on) => None,
+                Some(MicOp::Level(_)) => Some(MicOp::Level(m.level)),
+                Some(MicOp::On(_)) => Some(MicOp::On(m.level)),
+                other => other,
+            };
+            let old = (op != MicOp::Read).then(|| std::mem::replace(&mut m.error, done.clone().err()));
+            (old, m.running)
         });
-        if op != MicOp::Read {
-            mic_message(&u, old, done.err());
+        if let Some(old) = old {
+            swap_error(&u, old, done.err());
         }
         show_mic();
+        if let Some(next) = next {
+            mic_start(&u, next);
+        }
     });
 }
 
-/// Takes the previous microphone error away and adds the new one; other messages stay.
-fn mic_message(ui: &Rc<Ui>, old: Option<String>, new: Option<String>) {
+/// Takes a previous error away and adds the new one; other messages stay.
+fn swap_error(ui: &Rc<Ui>, old: Option<String>, new: Option<String>) {
     let mut lines = RESULT.with(|r| r.borrow().clone());
     let had = lines.len();
     lines.retain(|(t, _)| Some(t) != old.as_ref() && Some(t) != new.as_ref());
@@ -1253,6 +1388,19 @@ pub fn mic_level(ui: &Rc<Ui>, v: u8) {
 fn clean_mic_tile(ui: &Rc<Ui>) -> gtk::Box {
     let t = tile_box();
     t.set_widget_name(CLEAN_MIC);
+    // Holds the focus while the switch and the slider are locked: the arrows do nothing there.
+    let keys = gtk::EventControllerKey::new();
+    let weak = t.downgrade();
+    keys.connect_key_pressed(move |_, key, _, _| {
+        use gdk::Key;
+        let moves = [Key::Left, Key::Right, Key::Up, Key::Down, Key::Page_Up, Key::Page_Down, Key::Home, Key::End];
+        if weak.upgrade().is_some_and(|t| t.is_focus()) && moves.contains(&key) {
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    t.add_controller(keys);
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let icon = svg::icon("mic", 20);
     icon.add_css_class("accent");
@@ -1281,9 +1429,9 @@ fn clean_mic_tile(ui: &Rc<Ui>) -> gtk::Box {
     val.set_xalign(1.0);
     row.append(&val);
     t.append(&row);
-    let missing = text_label(mic::MISSING_PACKAGE, &["warn", "small"]);
-    missing.set_max_width_chars(20);
-    t.append(&missing);
+    let note = text_label("", &["warn", "small"]);
+    note.set_max_width_chars(20);
+    t.append(&note);
 
     let v2 = val.clone();
     sc.connect_value_changed(move |s| v2.set_text(&format!("{}", s.value().round() as u8)));
@@ -1298,26 +1446,43 @@ fn clean_mic_tile(ui: &Rc<Ui>) -> gtk::Box {
         mic_run(&u, if sw.is_active() { MicOp::On(level) } else { MicOp::Off });
     });
 
+    let tile = t.downgrade();
     let show: Rc<dyn Fn()> = Rc::new(move || {
-        let (status, level, running) = MIC.with(|m| {
+        let (status, level, switching) = MIC.with(|m| {
             let m = m.borrow();
-            (m.status, m.level, m.running)
+            (m.status, m.level, m.switching())
         });
+        let Some(tile) = tile.upgrade() else { return };
+        let locked = switching.is_some();
         // While it is being switched, the switch shows what was asked for.
-        let on = match running {
-            Some(MicOp::On(_)) => true,
-            Some(MicOp::Off) => false,
-            _ => status.is_some_and(|s| s.on),
-        };
-        let usable = running.is_none() && status.is_some_and(|s| s.available);
+        let on = switching.unwrap_or_else(|| status.is_some_and(|s| s.on || s.present));
+        // Switching off stays possible while our file is there, also without the package.
+        let switch_usable = !locked && status.is_some_and(|s| s.available || s.present);
+        // A locked control would hand the focus to the next slider: the tile takes it meanwhile.
+        if locked {
+            tile.set_focusable(true);
+            if sw.is_focus() || sc.is_focus() {
+                tile.grab_focus();
+            }
+        }
         let was = SYNCING.with(|x| x.replace(true));
         sw.set_active(on);
-        sw.set_sensitive(usable);
-        sc.set_sensitive(usable);
+        sw.set_sensitive(switch_usable);
+        sc.set_sensitive(!locked && status.is_some_and(|s| s.available));
         set_value_quietly(&sc, level as f64);
         val.set_text(&format!("{}", sc.value().round() as u8));
         SYNCING.with(|x| x.set(was));
-        missing.set_visible(status.is_some_and(|s| !s.available));
+        if !locked {
+            if tile.is_focus() && switch_usable {
+                sw.grab_focus();
+            }
+            tile.set_focusable(tile.is_focus());
+        }
+        let text = status.and_then(|s| if s.available { s.problem } else { Some(mic::MISSING_PACKAGE) });
+        // While switching, the old trouble is not the news.
+        let text = text.filter(|_| !locked);
+        note.set_text(text.unwrap_or(""));
+        note.set_visible(text.is_some());
     });
     show();
     MIC_SHOW.with(|s| *s.borrow_mut() = Some(show));
@@ -1402,9 +1567,12 @@ pub fn set_band(ui: &Rc<Ui>, dir: Option<&Path>, band: usize, v: f64) {
     if g == old {
         return;
     }
-    if let (Some(d), false) = (dir, cfg!(test)) {
+    // Tests save only into a folder of their own.
+    if let Some(d) = dir.filter(|d| !cfg!(test) || d.starts_with(std::env::temp_dir())) {
         // Remember the person's own curve as "Moj" (this file may be overwritten).
-        let _ = g733::save_my_eq(d, &g);
+        let new = g733::save_my_eq(d, &g).err().map(|e| format!("Krivulja „Moj” nije spremljena: {e}"));
+        let old = MY_EQ_ERROR.with(|m| m.replace(new.clone()));
+        swap_error(ui, old, new);
     }
     run(ui, vec![Change::Eq(g)]);
 }
@@ -1628,7 +1796,10 @@ fn set_result(ui: &Rc<Ui>, lines: &[(String, &'static str)]) {
     close.add_css_class("chip");
     close.set_halign(gtk::Align::Start);
     let u = ui.clone();
-    close.connect_clicked(move |_| set_result(&u, &[]));
+    close.connect_clicked(move |_| {
+        MY_EQ_ERROR.with(|m| m.take());
+        set_result(&u, &[]);
+    });
     ui.hs_result.append(&close);
     ui.hs_result.set_visible(true);
 }
@@ -1636,17 +1807,22 @@ fn set_result(ui: &Rc<Ui>, lines: &[(String, &'static str)]) {
 /// Success: one line that disappears after 4 s. Errors stay until "Zatvori poruku".
 /// `waited`: these ran right behind another write, so an error shown now is that one's.
 pub fn show_outcomes(ui: &Rc<Ui>, outs: &[Outcome], restoring: bool, waited: bool) {
+    // What is on screen and stays: the errors of the write before this one, or the one of "Moj".
+    let earlier: Vec<(String, &'static str)> = if waited {
+        RESULT.with(|r| r.borrow().clone())
+    } else {
+        MY_EQ_ERROR.with(|m| m.borrow().clone()).into_iter().map(|t| (t, "bad")).collect()
+    };
     if outs.iter().all(|o| o.ok()) {
         let what: Vec<String> = outs.iter().flat_map(|o| o.done.clone()).collect();
         let t = labels::headset_success(restoring, &what, outs.iter().any(|o| o.first_copy_created.is_some()));
         // An old red error from an earlier attempt must not stay next to the success line.
         if !waited {
-            set_result(ui, &[]);
+            set_result(ui, &earlier);
         }
         ui.hs_toast.show(&t);
         return;
     }
-    let earlier = if waited { RESULT.with(|r| r.borrow().clone()) } else { Vec::new() };
     let only_off = earlier.is_empty() || ONLY_OFF.with(|o| o.get());
     let mut lines: Vec<(String, &'static str)> = earlier;
     for o in outs {

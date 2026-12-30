@@ -7,7 +7,7 @@
 //! - The DPI scale: logarithmic position, snapping to values the mouse offers, and keeping close
 //!   dots and their numbers apart.
 
-use crate::g733::{self, G733State, Light, EFFECT_CYCLE, EFFECT_OFF};
+use crate::g733::{self, G733State, Light, ZonePlace, EFFECT_CYCLE, EFFECT_OFF};
 use crate::mouse::{Led, LedMode, Mapping, Profile};
 
 pub const MOUSE_SVG: &str = include_str!("../izgled/mis.svg");
@@ -126,17 +126,18 @@ pub fn mouse_svg(p: Option<&Profile>) -> String {
     recolor(&s, "zona-crtice", "fill", look(MOUSE_DASHES_LED))
 }
 
-/// The headset drawing: strips in the colour of the "Trake" zone, "G" in the "Logo" zone's.
-/// Switched off (`state` None): both zones off.
+/// The headset drawing: the upper and the lower segment of each strip in the colour of their
+/// zone; the "G" is only a mark, the headset has no light there. Switched off (`state` None):
+/// both zones off.
 pub fn headset_svg(state: Option<&G733State>) -> String {
-    let look = |name: &str| {
+    let look = |place: ZonePlace| {
         state
-            .and_then(|s| s.zones.iter().find(|z| g733::zone_name(z) == name).and_then(|z| s.light(z.index)))
+            .and_then(|s| s.zones.iter().find(|z| g733::zone_place(z) == place).and_then(|z| s.light(z.index)))
             .map(light_look)
             .unwrap_or(Look::Off)
     };
-    let s = recolor(HEADSET_SVG, "zona-trake", "stroke", look("Trake"));
-    recolor(&s, "zona-logo", "fill", look("Logo"))
+    let s = recolor(HEADSET_SVG, "zona-gornje", "stroke", look(ZonePlace::Upper));
+    recolor(&s, "zona-donje", "stroke", look(ZonePlace::Lower))
 }
 
 // ---------------------------------------------------------------------------

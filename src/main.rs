@@ -133,6 +133,29 @@ fn main() -> glib::ExitCode {
     app.run_with_args::<&str>(&[])
 }
 
+thread_local! {
+    /// The keyboard layout the last captured key was typed in.
+    static LAYOUT_GROUP: Cell<u32> = const { Cell::new(0) };
+}
+
+pub fn set_layout_group(group: u32) {
+    LAYOUT_GROUP.set(group);
+    read_layout();
+}
+
+/// Names keys as the current keyboard layout has them (see `labels::set_layout`). GDK knows the
+/// layout only once the main loop has run, so not at startup.
+fn read_layout() {
+    let group = LAYOUT_GROUP.get();
+    let Some(display) = gdk::Display::default() else { return };
+    lhub::labels::set_layout(|code| {
+        let keys = display.map_keycode(code + 8)?;
+        let mut plain = keys.iter().filter(|(k, _)| k.level() == 0);
+        let first = plain.clone().next();
+        plain.find(|(k, _)| k.group() == group as i32).or(first).and_then(|(_, key)| key.to_unicode())
+    });
+}
+
 /// Started again while the window is open: that window comes to the front. There is only ever one
 /// window, because the state of the headset page and its waiting writes belong to one.
 fn show_open_window(app: &impl IsA<gtk::Application>) -> bool {
@@ -556,7 +579,12 @@ fn render_loading(ui: &Rc<Ui>) {
 /// Unwritten mouse changes are kept only if the mouse did not change underneath them.
 fn reload(ui: Rc<Ui>) {
     headset_card::reload(&ui);
-    if ui.busy.get() {
+    reload_mouse(ui);
+}
+
+fn reload_mouse(ui: Rc<Ui>) {
+    // Under an open confirmation too: a write confirmed during the read would be freed by its end.
+    if ui.busy.get() || ui.window.visible_dialog().is_some() {
         return;
     }
     ui.busy.set(true);
@@ -576,6 +604,7 @@ fn reload(ui: Rc<Ui>) {
         });
         *ui.live.borrow_mut() = live;
         ui.busy.set(false);
+        read_layout();
         if demo {
             ui.shown_profile.set(Some(mouse_card::demo_shown_profile()));
             ui.open_level.set(Some(1));

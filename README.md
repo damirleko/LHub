@@ -16,7 +16,7 @@ in place of G HUB. Written in Rust, made for Omarchy (Arch, Hyprland). The inter
 ## Requirements
 
 - Rust, GTK 4, libadwaita and librsvg
-- `libratbag` (ratbagd) for the mouse, `headsetcontrol` for the headset battery
+- `libratbag` (ratbagd) for the mouse, `headsetcontrol` for the headset battery percentage
 - Optional: `noise-suppression-for-voice` for the clean microphone
 
 ## Build and run
@@ -35,11 +35,12 @@ LHUB_DEMO_SLUSALICE=1 target/debug/lhub --demo-mis
 ## Install for the current user
 
 ```bash
-mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/scalable/apps
-ln -sfn "$PWD/target/debug/lhub" ~/.local/bin/lhub
-cp data/*.desktop ~/.local/share/applications/
-cp data/*.svg ~/.local/share/icons/hicolor/scalable/apps/
+tools/instaliraj.sh
 ```
+
+This copies the program to `~/.local/bin`, with the menu entry, the icon, the background service and
+the bar widget. Run it again after an update: an open window keeps the old version until it is
+closed.
 
 The app reads the active profile and DPI level straight from the mouse. That needs access to its
 hidraw device:
@@ -49,14 +50,14 @@ sudo cp data/70-moji-uredjaji-mis.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
-Battery notifications and the bar widget (Omarchy):
+Battery notifications and the bar widget (Omarchy) are switched on once:
 
 ```bash
-cp data/lhub.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now lhub.service
-cp -r traka/damir.lhub ~/.config/omarchy/plugins/
+systemctl --user enable --now lhub.service
 omarchy bar put damir.lhub --section right
 ```
+
+What was already notified is kept in `~/.local/state/lhub`, so a new login repeats nothing.
 
 The first copy of the mouse settings stays in `~/.local/share/moji-uredjaji`, and the udev rules
 file keeps its name too: both predate the rename to LHub, and moving the folder would lose the copy.
