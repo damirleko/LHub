@@ -1,4 +1,4 @@
-//! Moji uređaji - GTK4/libadwaita window.
+//! LHub - GTK4/libadwaita window.
 //!
 //! Step 1: shows DPI, report rate, profiles, buttons and lighting of the G502 HERO (via ratbagd)
 //! and the G733 battery (via headsetcontrol).
@@ -29,12 +29,12 @@ use std::time::Duration;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib, graphene};
 
-use moji_uredjaji::backup;
-use moji_uredjaji::g733::{G733State, ReadError};
-use moji_uredjaji::headset::HeadsetStatus;
-use moji_uredjaji::mouse::{Mouse, MouseStatus};
+use lhub::backup;
+use lhub::g733::{G733State, ReadError};
+use lhub::headset::HeadsetStatus;
+use lhub::mouse::{Mouse, MouseStatus};
 
-const APP_ID: &str = "io.github.mojiuredjaji.MojiUredjaji";
+const APP_ID: &str = "io.github.damirleko.LHub";
 const SCREENSHOT_FRAMES: u32 = 120;
 /// How often the mouse itself is asked which profile and DPI level it uses (G7/G8/G9 presses).
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -82,7 +82,7 @@ fn main() -> glib::ExitCode {
                 }
             },
             "--help" | "-h" => {
-                println!("moji-uredjaji [--screenshot <datoteka.png>] [--tab mis|slusalice] [--size ŠIRINAxVISINA] [--demo-mis] [--demo-potvrda [boje|mijesano|dva|vrati]]");
+                println!("lhub [--screenshot <datoteka.png>] [--tab mis|slusalice] [--size ŠIRINAxVISINA] [--demo-mis] [--demo-potvrda [boje|mijesano|dva|vrati]]");
                 return glib::ExitCode::SUCCESS;
             }
             other => eprintln!("Nepoznata opcija: {other}"),
@@ -201,7 +201,7 @@ pub struct Ui {
 impl Ui {
     pub fn has_changes(&self) -> bool {
         match (&*self.base.borrow(), &*self.edited.borrow()) {
-            (Some(b), Some(e)) => !moji_uredjaji::edit::diff(b, e).is_empty(),
+            (Some(b), Some(e)) => !lhub::edit::diff(b, e).is_empty(),
             _ => false,
         }
     }
@@ -225,7 +225,7 @@ fn build_window(
     let (w, h) = size.unwrap_or((1265, 860));
     let window = adw::ApplicationWindow::builder()
         .application(app)
-        .title("Moji uređaji")
+        .title("LHub")
         .default_width(w)
         .default_height(h)
         .build();

@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use moji_uredjaji::headset::{self, CmdOutput, CommandRunner};
+use lhub::headset::{self, CmdOutput, CommandRunner};
 
 struct Recorder(RefCell<Vec<Vec<String>>>);
 

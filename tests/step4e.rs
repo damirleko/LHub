@@ -5,13 +5,13 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use moji_uredjaji::edit::{self, Timing};
-use moji_uredjaji::fake::{sample_g502, FakeMouseHw, FakeRatbag};
-use moji_uredjaji::hidpp::HidppError;
-use moji_uredjaji::labels;
-use moji_uredjaji::levels;
-use moji_uredjaji::mouse::{self, Dpi, Mouse, MouseStatus};
-use moji_uredjaji::onboard::{self, HidppMouse, Live, LiveMouse, FEATURE_ONBOARD};
+use lhub::edit::{self, Timing};
+use lhub::fake::{sample_g502, FakeMouseHw, FakeRatbag};
+use lhub::hidpp::HidppError;
+use lhub::labels;
+use lhub::levels;
+use lhub::mouse::{self, Dpi, Mouse, MouseStatus};
+use lhub::onboard::{self, HidppMouse, Live, LiveMouse, FEATURE_ONBOARD};
 
 const NOW: Timing = Timing::TEST;
 /// Profil 2 (index 1) of the sample is what ratbagd remembers as active.
@@ -20,13 +20,13 @@ const RATBAGD_PROFILE: u32 = 1;
 const REAL: Live = Live { profile: 3, level: 1 };
 
 fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("moji-uredjaji-4e-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("lhub-4e-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }
 
 fn temp_dir_path(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("moji-uredjaji-4e-{}-{name}", std::process::id()))
+    std::env::temp_dir().join(format!("lhub-4e-{}-{name}", std::process::id()))
 }
 
 fn read(bus: &FakeRatbag) -> Mouse {
@@ -164,14 +164,14 @@ fn restore_keeps_the_mouse_on_profile_4_level_2_and_leaves_the_copy() {
     let mut e = base.clone();
     e.profiles[1].leds[0].color = (237, 51, 59);
     assert!(edit::apply_changes(&bus, Some(&mut hw), &dir, &base, &e, NOW).ok());
-    let copy = std::fs::read(moji_uredjaji::backup::first_copy_path(&dir)).unwrap();
+    let copy = std::fs::read(lhub::backup::first_copy_path(&dir)).unwrap();
     let out = edit::restore_first_copy(&bus, Some(&mut hw), &dir, NOW);
     assert!(out.ok(), "{out:?}");
     assert!(out.wrote);
     assert_eq!(bus.committed.borrow().profiles[1].leds[0].color, sample_g502().profiles[1].leds[0].color);
     assert_eq!(real(&bus), REAL, "restore must not move the mouse to the copy's profile");
     assert!(!out.changes.iter().any(|c| c.what.contains("Aktivn")), "{:?}", out.changes);
-    assert_eq!(std::fs::read(moji_uredjaji::backup::first_copy_path(&dir)).unwrap(), copy, "copy unchanged");
+    assert_eq!(std::fs::read(lhub::backup::first_copy_path(&dir)).unwrap(), copy, "copy unchanged");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -254,7 +254,7 @@ fn only_the_five_allowed_functions_reach_the_mouse() {
     assert!(used.iter().all(|f| [2, 3, 4, 11, 12].contains(f)), "{used:?}");
     // Every request went to the root feature (index 0, fn 0) or to 0x8100 found through it.
     for r in &hw.hidpp.transport.sent {
-        assert!(r[2] == 0 && r[3] >> 4 == 0 || r[2] == moji_uredjaji::fake::FAKE_ONBOARD_INDEX, "{r:?}");
+        assert!(r[2] == 0 && r[3] >> 4 == 0 || r[2] == lhub::fake::FAKE_ONBOARD_INDEX, "{r:?}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

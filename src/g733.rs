@@ -624,7 +624,7 @@ pub fn ensure_first_copy(dir: &Path, s: &G733State) -> Result<Option<PathBuf>, S
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0),
-        note: "Postavke slušalica G733 prije prvog zapisivanja (Moji uređaji). Ne mijenjaj ručno.".into(),
+        note: "Postavke slušalica G733 prije prvog zapisivanja (LHub). Ne mijenjaj ručno.".into(),
         state: s.clone(),
     };
     let text = serde_json::to_string_pretty(&b).map_err(|e| e.to_string())?;

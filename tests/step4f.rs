@@ -1,12 +1,12 @@
 //! Step 4f: drawings recoloured per zone, button places and icons, the DPI scale's helpers.
 //! Pure functions only; the window itself is checked in src/ui_tests.rs.
 
-use moji_uredjaji::art::{self, Look};
-use moji_uredjaji::fake::{g502_supported_dpi, sample_g502};
-use moji_uredjaji::fake_g733::FakeG733;
-use moji_uredjaji::g733;
-use moji_uredjaji::hidpp::Hidpp;
-use moji_uredjaji::mouse::{LedMode, MacroEvent, Mapping};
+use lhub::art::{self, Look};
+use lhub::fake::{g502_supported_dpi, sample_g502};
+use lhub::fake_g733::FakeG733;
+use lhub::g733;
+use lhub::hidpp::Hidpp;
+use lhub::mouse::{LedMode, MacroEvent, Mapping};
 
 fn group<'a>(svg: &'a str, id: &str) -> &'a str {
     let start = svg.find(&format!("<g id=\"{id}\"")).expect("group exists");

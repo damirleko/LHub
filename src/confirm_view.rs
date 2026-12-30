@@ -13,8 +13,8 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{cairo, glib};
 
-use moji_uredjaji::art::Look;
-use moji_uredjaji::confirm::{Device, Group, Row, Sheet, Val};
+use lhub::art::Look;
+use lhub::confirm::{Device, Group, Row, Sheet, Val};
 
 use crate::{svg, view};
 

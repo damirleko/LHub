@@ -1,4 +1,4 @@
-//! Moji uređaji - library part (device backends, editing, backup and labels), kept free of GTK
+//! LHub - library part (device backends, editing, backup and labels), kept free of GTK
 //! so it can be tested with fake devices.
 //!
 //! Macros already on the mouse are read, shown, backed up and restored, but there is no macro

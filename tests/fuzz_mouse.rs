@@ -3,12 +3,12 @@
 
 use std::path::PathBuf;
 
-use moji_uredjaji::edit::{self, Timing, WriteOp};
-use moji_uredjaji::fake::{sample_g502, FakeRatbag};
-use moji_uredjaji::keys;
-use moji_uredjaji::levels;
-use moji_uredjaji::mouse::{self, Dpi, LedMode, Mapping, Mouse, MouseStatus};
-use moji_uredjaji::onboard::{HidppMouse, LiveMouse};
+use lhub::edit::{self, Timing, WriteOp};
+use lhub::fake::{sample_g502, FakeRatbag};
+use lhub::keys;
+use lhub::levels;
+use lhub::mouse::{self, Dpi, LedMode, Mapping, Mouse, MouseStatus};
+use lhub::onboard::{HidppMouse, LiveMouse};
 
 struct Rng(u64);
 
@@ -22,7 +22,7 @@ impl Rng {
 }
 
 fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("moji-uredjaji-fuzz-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("lhub-fuzz-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }

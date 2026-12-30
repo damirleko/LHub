@@ -1,6 +1,6 @@
 //! Step 4d: success message punctuation (point 3) and the "isključena" contrast (point 4).
 
-use moji_uredjaji::labels;
+use lhub::labels;
 
 #[test]
 fn success_sentences_are_separated_by_a_full_stop() {

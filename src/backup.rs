@@ -68,7 +68,7 @@ pub fn ensure_first_copy(dir: &Path, mouse: &Mouse) -> Result<(PathBuf, bool), S
     let file = BackupFile {
         format: FORMAT,
         saved_at_unix: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
-        note: "Postavke miša G502 HERO prije prvog zapisivanja (Moji uređaji). Ne mijenjaj ručno.".into(),
+        note: "Postavke miša G502 HERO prije prvog zapisivanja (LHub). Ne mijenjaj ručno.".into(),
         mouse: mouse.clone(),
     };
     let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;

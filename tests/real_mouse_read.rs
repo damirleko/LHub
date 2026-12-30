@@ -1,7 +1,7 @@
 //! Read-only check on the real G502 HERO (run by hand with `--ignored`). Only the read
 //! functions of 0x8100 are called (fn 2, fn 4, fn 11); nothing is switched or written.
 
-use moji_uredjaji::onboard::{self, LiveMouse};
+use lhub::onboard::{self, LiveMouse};
 
 #[test]
 #[ignore]

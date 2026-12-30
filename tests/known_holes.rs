@@ -2,20 +2,20 @@
 
 use std::path::PathBuf;
 
-use moji_uredjaji::confirm;
-use moji_uredjaji::edit::{self, Timing, WriteOp};
-use moji_uredjaji::fake::{sample_g502, FakeRatbag};
-use moji_uredjaji::fake_g733::FakeG733;
-use moji_uredjaji::g733::{self, Change};
-use moji_uredjaji::hidpp::Hidpp;
-use moji_uredjaji::mouse::{self, Dpi, LedMode, Mapping, Mouse, MouseStatus};
-use moji_uredjaji::onboard::HidppMouse;
+use lhub::confirm;
+use lhub::edit::{self, Timing, WriteOp};
+use lhub::fake::{sample_g502, FakeRatbag};
+use lhub::fake_g733::FakeG733;
+use lhub::g733::{self, Change};
+use lhub::hidpp::Hidpp;
+use lhub::mouse::{self, Dpi, LedMode, Mapping, Mouse, MouseStatus};
+use lhub::onboard::HidppMouse;
 
 const LIGHTS: u16 = 0x8070;
 const EQ: u16 = 0x8310;
 
 fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("moji-uredjaji-holes-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("lhub-holes-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }

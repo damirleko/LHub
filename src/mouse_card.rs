@@ -13,15 +13,15 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{cairo, gdk, gio, glib};
 
-use moji_uredjaji::art::{self, Look};
-use moji_uredjaji::backup;
-use moji_uredjaji::edit::{self, Outcome};
-use moji_uredjaji::keys::{self, Captured, Mods};
-use moji_uredjaji::labels;
-use moji_uredjaji::levels;
-use moji_uredjaji::confirm::{self, Device};
-use moji_uredjaji::mouse::{self, BusError, Dpi, LedMode, Mapping, Mouse, MouseStatus, Profile, Resolution, SystemBus};
-use moji_uredjaji::onboard::{self, Live, LiveMouse};
+use lhub::art::{self, Look};
+use lhub::backup;
+use lhub::edit::{self, Outcome};
+use lhub::keys::{self, Captured, Mods};
+use lhub::labels;
+use lhub::levels;
+use lhub::confirm::{self, Device};
+use lhub::mouse::{self, BusError, Dpi, LedMode, Mapping, Mouse, MouseStatus, Profile, Resolution, SystemBus};
+use lhub::onboard::{self, Live, LiveMouse};
 
 use crate::svg::{self, set_tip};
 use crate::view;
@@ -383,7 +383,7 @@ impl MouseView {
 /// The fake G502 from the tests, for `--demo-mis` screenshots. Profil 5 gets two zone colours
 /// (as in izgled/mis.png) so the two-colour circle can be seen.
 pub fn demo_mouse() -> MouseStatus {
-    let mut m = moji_uredjaji::fake::sample_g502();
+    let mut m = lhub::fake::sample_g502();
     if let Some(l) = m.profiles.get_mut(4).and_then(|p| p.leds.get_mut(1)) {
         l.color = (237, 51, 59);
     }
@@ -395,9 +395,9 @@ pub fn demo_live() -> LiveState {
     LiveState::Known(Live { profile: 3, level: 1 })
 }
 
-/// Demo: `MOJI_UREDJAJI_DEMO_ISTI=1` shows the profile the mouse uses, otherwise Profil 3.
+/// Demo: `LHUB_DEMO_ISTI=1` shows the profile the mouse uses, otherwise Profil 3.
 pub fn demo_shown_profile() -> u32 {
-    if std::env::var_os("MOJI_UREDJAJI_DEMO_ISTI").is_some() {
+    if std::env::var_os("LHUB_DEMO_ISTI").is_some() {
         3
     } else {
         2

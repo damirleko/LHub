@@ -3,12 +3,12 @@
 
 use std::path::PathBuf;
 
-use moji_uredjaji::edit;
-use moji_uredjaji::fake::{sample_g502, FakeRatbag};
-use moji_uredjaji::keys::{self, Captured, Mods};
-use moji_uredjaji::labels;
-use moji_uredjaji::onboard::HidppMouse;
-use moji_uredjaji::mouse::{self, LedMode, MacroEvent, Mapping, Mouse, MouseStatus};
+use lhub::edit;
+use lhub::fake::{sample_g502, FakeRatbag};
+use lhub::keys::{self, Captured, Mods};
+use lhub::labels;
+use lhub::onboard::HidppMouse;
+use lhub::mouse::{self, LedMode, MacroEvent, Mapping, Mouse, MouseStatus};
 
 const NOW: edit::Timing = edit::Timing::TEST;
 const KEY_T: u32 = 20;
@@ -16,7 +16,7 @@ const KEY_T: u32 = 20;
 const HW: u32 = 8;
 
 fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("moji-uredjaji-test-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("lhub-test-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }

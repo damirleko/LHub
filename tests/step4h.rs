@@ -1,15 +1,15 @@
 //! Step 4h tests: what the new confirmation window lists (without GTK). The window itself is
 //! checked in src/ui_tests.rs.
 
-use moji_uredjaji::art::Look;
-use moji_uredjaji::confirm::{self, Device, Val};
-use moji_uredjaji::edit::{self, WriteOp};
-use moji_uredjaji::fake::sample_g502;
-use moji_uredjaji::fake_g733::FakeG733;
-use moji_uredjaji::g733;
-use moji_uredjaji::hidpp::Hidpp;
-use moji_uredjaji::levels;
-use moji_uredjaji::mouse::{Dpi, LedMode, Mapping, Mouse};
+use lhub::art::Look;
+use lhub::confirm::{self, Device, Val};
+use lhub::edit::{self, WriteOp};
+use lhub::fake::sample_g502;
+use lhub::fake_g733::FakeG733;
+use lhub::g733;
+use lhub::hidpp::Hidpp;
+use lhub::levels;
+use lhub::mouse::{Dpi, LedMode, Mapping, Mouse};
 
 fn mixed() -> (Mouse, Mouse) {
     let base = sample_g502();

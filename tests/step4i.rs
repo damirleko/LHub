@@ -1,16 +1,16 @@
 //! Step 4i tests without GTK: the confirmation's texts (points 8 and 12) and the headset's
 //! restore list (point 14). The window checks are in src/ui_tests.rs.
 
-use moji_uredjaji::art;
-use moji_uredjaji::art::Look;
-use moji_uredjaji::confirm::{self, Val};
-use moji_uredjaji::edit;
-use moji_uredjaji::fake::sample_g502;
-use moji_uredjaji::fake_g733::FakeG733;
-use moji_uredjaji::g733::{self, EFFECT_BREATHE, EFFECT_STATIC};
-use moji_uredjaji::hidpp::Hidpp;
-use moji_uredjaji::labels;
-use moji_uredjaji::mouse::{MacroEvent, Mapping};
+use lhub::art;
+use lhub::art::Look;
+use lhub::confirm::{self, Val};
+use lhub::edit;
+use lhub::fake::sample_g502;
+use lhub::fake_g733::FakeG733;
+use lhub::g733::{self, EFFECT_BREATHE, EFFECT_STATIC};
+use lhub::hidpp::Hidpp;
+use lhub::labels;
+use lhub::mouse::{MacroEvent, Mapping};
 
 const CTRL: u32 = 29;
 const SHIFT: u32 = 42;
