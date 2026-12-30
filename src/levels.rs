@@ -53,7 +53,7 @@ pub fn default_blocked(r: &Resolution) -> Option<&'static str> {
 
 /// Switches a level on or off. Turning off the active or the default level is refused.
 pub fn set_enabled(p: &mut Profile, index: u32, on: bool) -> Result<(), &'static str> {
-    let r = p.resolutions.iter_mut().find(|r| r.index == index).ok_or("Nema te razine.")?;
+    let r = p.level_mut(index).ok_or("Nema te razine.")?;
     if !on {
         if let Some(why) = disable_blocked(r) {
             return Err(why);
@@ -78,7 +78,7 @@ pub const ENABLED_START_DPI: u32 = 800;
 
 /// Makes this level the default one (the previous default loses it). Only enabled levels.
 pub fn make_default(p: &mut Profile, index: u32) -> Result<(), &'static str> {
-    let r = p.resolutions.iter().find(|r| r.index == index).ok_or("Nema te razine.")?;
+    let r = p.level(index).ok_or("Nema te razine.")?;
     if r.disabled {
         return Err("Isključena razina ne može biti zadana.");
     }

@@ -206,106 +206,114 @@ pub fn dropdown(items: &[String], selected: usize, shrink: bool) -> gtk::DropDow
     d.set_selected(selected as u32);
     d.set_valign(gtk::Align::Center);
     if shrink {
-        let f = gtk::SignalListItemFactory::new();
-        f.connect_setup(|_, item| {
-            let l = gtk::Label::new(None);
-            l.set_xalign(0.0);
-            l.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            item.downcast_ref::<gtk::ListItem>().unwrap().set_child(Some(&l));
-        });
-        f.connect_bind(|_, item| {
-            let item = item.downcast_ref::<gtk::ListItem>().unwrap();
-            let text = item.item().and_downcast::<gtk::StringObject>().map(|s| s.string().to_string()).unwrap_or_default();
-            if let Some(l) = item.child().and_downcast::<gtk::Label>() {
-                l.set_text(&text);
-                l.set_tooltip_text(Some(&text));
-            }
-        });
-        d.set_factory(Some(&f));
-        // The list shows whole texts, with a checkmark right before the current choice
-        // (GTK's own checkmark is gone once the list has its own rows).
-        let rows: Rc<RefCell<CheckRows>> = Rc::default();
-        let lf = gtk::SignalListItemFactory::new();
-        let r = rows.clone();
-        lf.connect_setup(move |_, item| {
-            let item = item.downcast_ref::<gtk::ListItem>().unwrap();
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            let check = gtk::Image::from_icon_name("object-select-symbolic");
-            check.add_css_class("ddcheck");
-            check.set_opacity(0.0);
-            row.append(&check);
-            let l = gtk::Label::new(None);
-            l.set_xalign(0.0);
-            row.append(&l);
-            item.set_child(Some(&row));
-            r.borrow_mut().push((item.downgrade(), check));
-        });
-        let dd = d.downgrade();
-        lf.connect_bind(move |_, item| {
-            let item = item.downcast_ref::<gtk::ListItem>().unwrap();
-            let text = item.item().and_downcast::<gtk::StringObject>().map(|s| s.string().to_string()).unwrap_or_default();
-            let Some(row) = item.child() else { return };
-            if let Some(l) = row.last_child().and_downcast::<gtk::Label>() {
-                l.set_text(&text);
-            }
-            if let (Some(check), Some(dd)) = (row.first_child(), dd.upgrade()) {
-                check.set_opacity(if item.position() == dd.selected() { 1.0 } else { 0.0 });
-            }
-        });
-        let r = rows.clone();
-        d.connect_selected_notify(move |dd| {
-            r.borrow_mut().retain(|(item, check)| match item.upgrade() {
-                Some(item) => {
-                    check.set_opacity(if item.position() == dd.selected() { 1.0 } else { 0.0 });
-                    true
-                }
-                None => false,
-            });
-        });
-        d.set_list_factory(Some(&lf));
+        shorten(&d);
     }
-    // GTK opens the list at its top (e.g. at 100 DPI); scroll it to the chosen value.
-    if let Some(p) = find_popover(&d) {
-        let dd = d.downgrade();
-        p.connect_map(move |p| {
-            let (dd, p) = (dd.clone(), p.clone());
-            // The list stays invisible until it is centred on the chosen value, so it never
-            // shows at the top first and then jumps.
-            p.set_opacity(0.0);
-            let shown = Rc::new(Cell::new(false));
-            let show = {
-                let (p, shown) = (p.clone(), shown.clone());
-                move || {
-                    if !shown.replace(true) {
-                        p.set_opacity(1.0);
-                    }
-                }
-            };
-            // Never stays hidden, whatever happens.
-            let fallback = show.clone();
-            glib::timeout_add_local_once(std::time::Duration::from_millis(250), fallback);
-            // After the list got its size, otherwise GTK ignores the scroll.
-            glib::idle_add_local_once(move || {
-                let Some(dd) = dd.upgrade() else { return show() };
-                let lv = find(p.upcast_ref(), &|w| w.is::<gtk::ListView>()).and_downcast::<gtk::ListView>();
-                let Some(lv) = lv else { return show() };
-                let pos = dd.selected();
-                if pos == gtk::INVALID_LIST_POSITION {
-                    return show();
-                }
-                lv.scroll_to(pos, gtk::ListScrollFlags::FOCUS, None);
-                // Then put the chosen value in the middle of the list, and only then show it.
-                let n = dd.model().map(|m| m.n_items()).unwrap_or(0);
-                glib::timeout_add_local_once(std::time::Duration::from_millis(30), move || {
-                    if let (Some(adj), true) = (lv.vadjustment(), n > 0) {
-                        adj.set_value(centred(pos, n, adj.upper(), adj.page_size()));
-                    }
-                    glib::idle_add_local_once(show);
-                });
-            });
-        });
-    }
+    open_on_selected(&d);
     d
+}
+
+/// The button may shorten a long text; the list shows whole texts.
+fn shorten(d: &gtk::DropDown) {
+    let f = gtk::SignalListItemFactory::new();
+    f.connect_setup(|_, item| {
+        let l = gtk::Label::new(None);
+        l.set_xalign(0.0);
+        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        item.downcast_ref::<gtk::ListItem>().unwrap().set_child(Some(&l));
+    });
+    f.connect_bind(|_, item| {
+        let item = item.downcast_ref::<gtk::ListItem>().unwrap();
+        let text = item.item().and_downcast::<gtk::StringObject>().map(|s| s.string().to_string()).unwrap_or_default();
+        if let Some(l) = item.child().and_downcast::<gtk::Label>() {
+            l.set_text(&text);
+            l.set_tooltip_text(Some(&text));
+        }
+    });
+    d.set_factory(Some(&f));
+    // The list shows whole texts, with a checkmark right before the current choice
+    // (GTK's own checkmark is gone once the list has its own rows).
+    let rows: Rc<RefCell<CheckRows>> = Rc::default();
+    let lf = gtk::SignalListItemFactory::new();
+    let r = rows.clone();
+    lf.connect_setup(move |_, item| {
+        let item = item.downcast_ref::<gtk::ListItem>().unwrap();
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let check = gtk::Image::from_icon_name("object-select-symbolic");
+        check.add_css_class("ddcheck");
+        check.set_opacity(0.0);
+        row.append(&check);
+        let l = gtk::Label::new(None);
+        l.set_xalign(0.0);
+        row.append(&l);
+        item.set_child(Some(&row));
+        r.borrow_mut().push((item.downgrade(), check));
+    });
+    let dd = d.downgrade();
+    lf.connect_bind(move |_, item| {
+        let item = item.downcast_ref::<gtk::ListItem>().unwrap();
+        let text = item.item().and_downcast::<gtk::StringObject>().map(|s| s.string().to_string()).unwrap_or_default();
+        let Some(row) = item.child() else { return };
+        if let Some(l) = row.last_child().and_downcast::<gtk::Label>() {
+            l.set_text(&text);
+        }
+        if let (Some(check), Some(dd)) = (row.first_child(), dd.upgrade()) {
+            check.set_opacity(if item.position() == dd.selected() { 1.0 } else { 0.0 });
+        }
+    });
+    let r = rows.clone();
+    d.connect_selected_notify(move |dd| {
+        r.borrow_mut().retain(|(item, check)| match item.upgrade() {
+            Some(item) => {
+                check.set_opacity(if item.position() == dd.selected() { 1.0 } else { 0.0 });
+                true
+            }
+            None => false,
+        });
+    });
+    d.set_list_factory(Some(&lf));
+}
+
+/// GTK opens the list at its top (e.g. at 100 DPI); this scrolls it to the chosen value.
+fn open_on_selected(d: &gtk::DropDown) {
+    let Some(p) = find_popover(d) else { return };
+    let dd = d.downgrade();
+    p.connect_map(move |p| {
+        let (dd, p) = (dd.clone(), p.clone());
+        // The list stays invisible until it is centred on the chosen value, so it never
+        // shows at the top first and then jumps.
+        p.set_opacity(0.0);
+        let shown = Rc::new(Cell::new(false));
+        let show = {
+            let (p, shown) = (p.clone(), shown.clone());
+            move || {
+                if !shown.replace(true) {
+                    p.set_opacity(1.0);
+                }
+            }
+        };
+        // Never stays hidden, whatever happens.
+        let fallback = show.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(250), fallback);
+        // After the list got its size, otherwise GTK ignores the scroll.
+        glib::idle_add_local_once(move || {
+            let Some(dd) = dd.upgrade() else { return show() };
+            let lv = find(p.upcast_ref(), &|w| w.is::<gtk::ListView>()).and_downcast::<gtk::ListView>();
+            let Some(lv) = lv else { return show() };
+            let pos = dd.selected();
+            if pos == gtk::INVALID_LIST_POSITION {
+                return show();
+            }
+            lv.scroll_to(pos, gtk::ListScrollFlags::FOCUS, None);
+            // Then put the chosen value in the middle of the list, and only then show it.
+            let n = dd.model().map(|m| m.n_items()).unwrap_or(0);
+            glib::timeout_add_local_once(std::time::Duration::from_millis(30), move || {
+                if let (Some(adj), true) = (lv.vadjustment(), n > 0) {
+                    adj.set_value(centred(pos, n, adj.upper(), adj.page_size()));
+                }
+                glib::idle_add_local_once(show);
+            });
+        });
+    });
 }
 
 /// Scroll value that puts row `pos` of `n` in the middle of the visible part.

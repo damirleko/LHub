@@ -136,7 +136,7 @@ fn led_uses_duration(m: LedMode) -> bool {
 pub fn diff(from: &Mouse, to: &Mouse) -> Vec<WriteOp> {
     let mut ops = Vec::new();
     for tp in &to.profiles {
-        let Some(fp) = from.profiles.iter().find(|p| p.index == tp.index) else { continue };
+        let Some(fp) = from.profile(tp.index) else { continue };
         let profile = tp.index;
         if let (Some(a), Some(b)) = (fp.report_rate, tp.report_rate) {
             if a != b {
@@ -146,7 +146,7 @@ pub fn diff(from: &Mouse, to: &Mouse) -> Vec<WriteOp> {
         let pairs: Vec<_> = tp
             .resolutions
             .iter()
-            .filter_map(|tr| fp.resolutions.iter().find(|r| r.index == tr.index).map(|fr| (fr, tr)))
+            .filter_map(|tr| fp.level(tr.index).map(|fr| (fr, tr)))
             .collect();
         // Enable first, then values, then default/active, disable last so a level is never
         // active while disabled.
@@ -173,7 +173,7 @@ pub fn diff(from: &Mouse, to: &Mouse) -> Vec<WriteOp> {
             }
         }
         for tb in &tp.buttons {
-            let Some(fb) = fp.buttons.iter().find(|b| b.index == tb.index) else { continue };
+            let Some(fb) = fp.button(tb.index) else { continue };
             if matches!(tb.mapping, Mapping::Unknown(_)) {
                 continue; // cannot be written
             }
@@ -182,7 +182,7 @@ pub fn diff(from: &Mouse, to: &Mouse) -> Vec<WriteOp> {
             }
         }
         for tl in &tp.leds {
-            let Some(fl) = fp.leds.iter().find(|l| l.index == tl.index) else { continue };
+            let Some(fl) = fp.led(tl.index) else { continue };
             let led = tl.index;
             if fl.mode != tl.mode {
                 ops.push(WriteOp::LedMode { profile, led, mode: tl.mode });
@@ -213,16 +213,16 @@ pub fn simulate(m: &Mouse, ops: &[WriteOp]) -> Mouse {
             }
             continue;
         }
-        let Some(p) = m.profiles.iter_mut().find(|p| p.index == op.profile()) else { continue };
+        let Some(p) = m.profile_mut(op.profile()) else { continue };
         match op {
             WriteOp::ReportRate { hz, .. } => p.report_rate = Some(*hz),
             WriteOp::ResolutionEnabled { res, enabled, .. } => {
-                if let Some(r) = p.resolutions.iter_mut().find(|r| r.index == *res) {
+                if let Some(r) = p.level_mut(*res) {
                     r.disabled = !enabled;
                 }
             }
             WriteOp::ResolutionDpi { res, dpi, .. } => {
-                if let Some(r) = p.resolutions.iter_mut().find(|r| r.index == *res) {
+                if let Some(r) = p.level_mut(*res) {
                     r.dpi = dpi.clone();
                 }
             }
@@ -237,27 +237,27 @@ pub fn simulate(m: &Mouse, ops: &[WriteOp]) -> Mouse {
                 }
             }
             WriteOp::ButtonMapping { button, mapping, .. } => {
-                if let Some(b) = p.buttons.iter_mut().find(|b| b.index == *button) {
+                if let Some(b) = p.button_mut(*button) {
                     b.mapping = mapping.clone();
                 }
             }
             WriteOp::LedMode { led, mode, .. } => {
-                if let Some(l) = p.leds.iter_mut().find(|l| l.index == *led) {
+                if let Some(l) = p.led_mut(*led) {
                     l.mode = *mode;
                 }
             }
             WriteOp::LedColor { led, color, .. } => {
-                if let Some(l) = p.leds.iter_mut().find(|l| l.index == *led) {
+                if let Some(l) = p.led_mut(*led) {
                     l.color = *color;
                 }
             }
             WriteOp::LedBrightness { led, brightness, .. } => {
-                if let Some(l) = p.leds.iter_mut().find(|l| l.index == *led) {
+                if let Some(l) = p.led_mut(*led) {
                     l.brightness = *brightness;
                 }
             }
             WriteOp::LedDuration { led, ms, .. } => {
-                if let Some(l) = p.leds.iter_mut().find(|l| l.index == *led) {
+                if let Some(l) = p.led_mut(*led) {
                     l.duration_ms = *ms;
                 }
             }
@@ -270,9 +270,9 @@ pub fn simulate(m: &Mouse, ops: &[WriteOp]) -> Mouse {
 /// Human-readable "what: old → new" for an operation, with `from` as the old state.
 pub fn describe(op: &WriteOp, from: &Mouse) -> ChangeLine {
     let profile = op.profile();
-    let p = from.profiles.iter().find(|p| p.index == profile);
-    let res = |i: u32| p.and_then(|p| p.resolutions.iter().find(|r| r.index == i));
-    let led = |i: u32| p.and_then(|p| p.leds.iter().find(|l| l.index == i));
+    let p = from.profile(profile);
+    let res = |i: u32| p.and_then(|p| p.level(i));
+    let led = |i: u32| p.and_then(|p| p.led(i));
     let unknown = || "?".to_string();
     let (what, old, new) = match op {
         WriteOp::ReportRate { hz, .. } => (
@@ -302,7 +302,7 @@ pub fn describe(op: &WriteOp, from: &Mouse) -> ChangeLine {
         }
         WriteOp::ButtonMapping { button, mapping, .. } => (
             labels::g502_button_name(*button),
-            p.and_then(|p| p.buttons.iter().find(|b| b.index == *button))
+            p.and_then(|p| p.button(*button))
                 .map(|b| labels::mapping_text(&b.mapping))
                 .unwrap_or_else(unknown),
             labels::mapping_text(mapping),
@@ -367,7 +367,7 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
     let mut errs = Vec::new();
     for p in &edited.profiles {
         let t = labels::profile_title(p.index);
-        let bp = base.profiles.iter().find(|b| b.index == p.index);
+        let bp = base.profile(p.index);
         let buttons_changed = bp.is_none_or(|b| b.buttons != p.buttons);
         if buttons_changed && !p.buttons.iter().any(|b| b.mapping == Mapping::Button(1)) {
             errs.push(format!("{t}: nedostaje lijevi klik"));
@@ -383,7 +383,7 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
             errs.push(format!("{t}: uključi barem jednu razinu"));
         }
         for r in &enabled {
-            let before = bp.and_then(|b| b.resolutions.iter().find(|x| x.index == r.index));
+            let before = bp.and_then(|b| b.level(r.index));
             let changed = before.is_none_or(|b| b.dpi.label() != r.dpi.label() || b.disabled);
             if !changed || r.supported.is_empty() {
                 continue;
@@ -398,7 +398,7 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
             errs.push(format!("{t}: zadana razina je isključena"));
         }
         for l in &p.leds {
-            let before = bp.and_then(|b| b.leds.iter().find(|x| x.index == l.index));
+            let before = bp.and_then(|b| b.led(l.index));
             if before == Some(l) {
                 continue;
             }
@@ -411,7 +411,7 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
             }
         }
         for b in &p.buttons {
-            let before = bp.and_then(|x| x.buttons.iter().find(|y| y.index == b.index));
+            let before = bp.and_then(|x| x.button(b.index));
             if before.is_some_and(|x| x.mapping == b.mapping) {
                 continue;
             }
@@ -442,7 +442,7 @@ fn missing_parts(expected: &Mouse, actual: &Mouse) -> Vec<String> {
     let mut out = Vec::new();
     for p in &expected.profiles {
         let title = labels::profile_title(p.index);
-        let Some(a) = actual.profiles.iter().find(|a| a.index == p.index) else {
+        let Some(a) = actual.profile(p.index) else {
             out.push(format!("{title}: miš ga više ne javlja."));
             continue;
         };
@@ -450,13 +450,13 @@ fn missing_parts(expected: &Mouse, actual: &Mouse) -> Vec<String> {
         if p.report_rate.is_some() && a.report_rate.is_none() {
             gone.push("brzinu javljanja");
         }
-        if p.resolutions.iter().any(|r| !a.resolutions.iter().any(|x| x.index == r.index)) {
+        if p.resolutions.iter().any(|r| a.level(r.index).is_none()) {
             gone.push("DPI razine");
         }
-        if p.buttons.iter().any(|b| !a.buttons.iter().any(|x| x.index == b.index)) {
+        if p.buttons.iter().any(|b| a.button(b.index).is_none()) {
             gone.push("tipke");
         }
-        if p.leds.iter().any(|l| !a.leds.iter().any(|x| x.index == l.index)) {
+        if p.leds.iter().any(|l| a.led(l.index).is_none()) {
             gone.push("svjetla");
         }
         if !gone.is_empty() {
@@ -473,12 +473,7 @@ pub fn verify(expected: &Mouse, actual: &Mouse) -> Vec<String> {
         .iter()
         .map(|op| {
             if let WriteOp::ButtonMapping { profile, button, mapping } = op {
-                let got = actual
-                    .profiles
-                    .iter()
-                    .find(|p| p.index == *profile)
-                    .and_then(|p| p.buttons.iter().find(|b| b.index == *button))
-                    .map(|b| b.mapping.clone());
+                let got = actual.profile(*profile).and_then(|p| p.button(*button)).map(|b| b.mapping.clone());
                 if let Some(mods) = got.as_ref().and_then(|g| added_modifiers(mapping, g)) {
                     let names: Vec<_> = mods.iter().map(|m| labels::key_name(*m)).collect();
                     return format!(
@@ -601,16 +596,12 @@ pub fn commit(bus: &dyn RatbagBus, target: &Mouse, timing: Timing) -> Result<(),
 pub fn send_ops(bus: &dyn RatbagBus, target: &Mouse, ops: &[WriteOp]) -> Result<(), String> {
     for op in ops {
         let fail = |e: String| format!("Zapisivanje je stalo kod „{}”: {e}", describe(op, target).text());
-        let p = target
-            .profiles
-            .iter()
-            .find(|p| p.index == op.profile())
-            .ok_or_else(|| fail("profil ne postoji".into()))?;
+        let p = target.profile(op.profile()).ok_or_else(|| fail("profil ne postoji".into()))?;
         let res_path = |i: u32| {
-            p.resolutions.iter().find(|r| r.index == i).map(|r| r.path.clone()).ok_or_else(|| fail("DPI razina ne postoji".into()))
+            p.level(i).map(|r| r.path.clone()).ok_or_else(|| fail("DPI razina ne postoji".into()))
         };
         let led_path = |i: u32| {
-            p.leds.iter().find(|l| l.index == i).map(|l| l.path.clone()).ok_or_else(|| fail("svjetlo ne postoji".into()))
+            p.led(i).map(|l| l.path.clone()).ok_or_else(|| fail("svjetlo ne postoji".into()))
         };
         let err = |e: mouse::BusError| fail(format!("{e:?}"));
         match op {
@@ -635,12 +626,7 @@ pub fn send_ops(bus: &dyn RatbagBus, target: &Mouse, ops: &[WriteOp]) -> Result<
                 bus.call_u32(&res_path(*res)?, iface::RESOLUTION, "SetActive").map_err(err)?;
             }
             WriteOp::ButtonMapping { button, mapping, .. } => {
-                let path = p
-                    .buttons
-                    .iter()
-                    .find(|b| b.index == *button)
-                    .map(|b| b.path.clone())
-                    .ok_or_else(|| fail("tipka ne postoji".into()))?;
+                let path = p.button(*button).map(|b| b.path.clone()).ok_or_else(|| fail("tipka ne postoji".into()))?;
                 let v = mapping_value(mapping).ok_or_else(|| fail("nepoznata radnja".into()))?;
                 bus.set_property(&path, iface::BUTTON, "Mapping", v).map_err(err)?
             }
@@ -676,7 +662,7 @@ pub fn send_ops(bus: &dyn RatbagBus, target: &Mouse, ops: &[WriteOp]) -> Result<
 /// The level the mouse should use after the write: the one it uses now, unless that level is
 /// being switched off; then the profile's default level (and a note says so).
 pub fn keep_usable(expected: &Mouse, now: Live, notes: &mut Vec<String>) -> Live {
-    let Some(p) = expected.profiles.iter().find(|p| p.index == now.profile) else { return now };
+    let Some(p) = expected.profile(now.profile) else { return now };
     let off = p.resolutions.iter().any(|r| r.index == now.level && r.disabled);
     if !off {
         return now;
@@ -824,16 +810,8 @@ fn release_active_levels(fresh: &Mouse, expected: &Mouse, ops: &[WriteOp]) -> Ve
     let mut all = Vec::with_capacity(ops.len());
     for op in ops {
         if let WriteOp::ResolutionEnabled { profile, res, enabled: false } = op {
-            let remembered = fresh
-                .profiles
-                .iter()
-                .find(|p| p.index == *profile)
-                .is_some_and(|p| p.resolutions.iter().any(|r| r.index == *res && r.active));
-            let default = expected
-                .profiles
-                .iter()
-                .find(|p| p.index == *profile)
-                .and_then(|p| p.resolutions.iter().find(|r| r.default && !r.disabled));
+            let remembered = fresh.profile(*profile).is_some_and(|p| p.resolutions.iter().any(|r| r.index == *res && r.active));
+            let default = expected.profile(*profile).and_then(|p| p.resolutions.iter().find(|r| r.default && !r.disabled));
             if let (true, Some(d)) = (remembered, default) {
                 all.push(WriteOp::ResolutionActive { profile: *profile, res: d.index });
             }
@@ -996,7 +974,7 @@ pub fn restore_plan(now: &Mouse, copy: &Mouse) -> (Vec<WriteOp>, Vec<String>) {
     let mut stays_off = Vec::new();
     for op in diff(now, copy) {
         if let WriteOp::ResolutionDpi { profile, res, dpi } = &op {
-            let r = now.profiles.iter().find(|p| p.index == *profile).and_then(|p| p.resolutions.iter().find(|r| r.index == *res));
+            let r = now.profile(*profile).and_then(|p| p.level(*res));
             if let Some(r) = r {
                 if !r.supported.is_empty() && !levels::accepts(r, dpi) {
                     let stays = if r.disabled { "ostaje isključena".to_string() } else { format!("ostaje {}", r.dpi.label()) };
@@ -1026,7 +1004,7 @@ pub fn restore_plan(now: &Mouse, copy: &Mouse) -> (Vec<WriteOp>, Vec<String>) {
     let end = simulate(now, &ops);
     for p in &copy.profiles {
         let Some(d) = p.resolutions.iter().find(|r| r.default && off(p.index, r.index)) else { continue };
-        let kept = end.profiles.iter().find(|e| e.index == p.index).and_then(|e| e.resolutions.iter().find(|r| r.default));
+        let kept = end.profile(p.index).and_then(|e| e.resolutions.iter().find(|r| r.default));
         if let Some(k) = kept.filter(|k| k.index != d.index) {
             lost.push(format!(
                 "{} · Zadana: ostaje R{}, jer R{} ostaje isključena",
@@ -1038,11 +1016,7 @@ pub fn restore_plan(now: &Mouse, copy: &Mouse) -> (Vec<WriteOp>, Vec<String>) {
     }
     ops.retain(|op| match op {
         WriteOp::ResolutionEnabled { profile, res, enabled: false } => {
-            let kept = end
-                .profiles
-                .iter()
-                .find(|p| p.index == *profile)
-                .is_some_and(|p| p.resolutions.iter().any(|r| r.index == *res && r.default));
+            let kept = end.profile(*profile).is_some_and(|p| p.resolutions.iter().any(|r| r.index == *res && r.default));
             if kept {
                 lost.push(format!(
                     "{} · R{}: ostaje uključena jer je zadana",

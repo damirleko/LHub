@@ -336,6 +336,40 @@ fn hist_button(tip: &str, key: &str) -> gtk::Button {
     b
 }
 
+/// The bar with what is on it.
+struct Rail {
+    rail: gtk::Box,
+    space: gtk::Box,
+    mouse: gtk::ToggleButton,
+    head: gtk::ToggleButton,
+    restore: gtk::Button,
+    hs_restore: gtk::Button,
+}
+
+/// The bar: mouse and headset, then the clock (first copy of the open device).
+fn build_rail(wide: bool, headset_first: bool) -> Rail {
+    let rail = gtk::Box::new(if wide { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal }, 10);
+    rail.add_css_class("rail");
+    let mouse = rail_button("mouse", "Miš G502 HERO", "rail-mis");
+    let head = rail_button("head", "Slušalice G733", "rail-slusalice");
+    head.set_group(Some(&mouse));
+    mouse.set_active(!headset_first);
+    head.set_active(headset_first);
+    rail.append(&mouse);
+    rail.append(&head);
+    let space = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    space.set_hexpand(!wide);
+    space.set_vexpand(wide);
+    rail.append(&space);
+    let restore = hist_button("Vrati prvu kopiju miša (svih 5 profila)", "restore-mis");
+    let hs_restore = hist_button("Vrati prvu kopiju slušalica", "restore-slusalice");
+    restore.set_visible(!headset_first);
+    hs_restore.set_visible(headset_first);
+    rail.append(&restore);
+    rail.append(&hs_restore);
+    Rail { rail, space, mouse, head, restore, hs_restore }
+}
+
 /// The page of one device: its content that scrolls, with the toast over it, and the (hidden) box
 /// for messages under it.
 fn build_page(class: &str, content: &gtk::Box) -> (gtk::Box, gtk::ScrolledWindow, view::Toast, gtk::Box) {
@@ -362,27 +396,10 @@ pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: boo
     let shell = gtk::Box::new(if wide { gtk::Orientation::Horizontal } else { gtk::Orientation::Vertical }, 14);
     shell.add_css_class("shell");
 
-    // The bar: mouse and headset, then the clock (first copy of the open device).
-    let rail = gtk::Box::new(if wide { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal }, 10);
-    rail.add_css_class("rail");
-    let rail_mouse = rail_button("mouse", "Miš G502 HERO", "rail-mis");
-    let rail_head = rail_button("head", "Slušalice G733", "rail-slusalice");
-    rail_head.set_group(Some(&rail_mouse));
     let headset_first = start_tab == "slusalice";
-    rail_mouse.set_active(!headset_first);
-    rail_head.set_active(headset_first);
-    rail.append(&rail_mouse);
-    rail.append(&rail_head);
-    let rail_space = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    rail_space.set_hexpand(!wide);
-    rail_space.set_vexpand(wide);
-    rail.append(&rail_space);
-    let restore = hist_button("Vrati prvu kopiju miša (svih 5 profila)", "restore-mis");
-    let hs_restore = hist_button("Vrati prvu kopiju slušalica", "restore-slusalice");
-    rail.append(&restore);
-    rail.append(&hs_restore);
+    let bar = build_rail(wide, headset_first);
     let handle = gtk::WindowHandle::new();
-    handle.set_child(Some(&rail));
+    handle.set_child(Some(&bar.rail));
     shell.append(&handle);
 
     let stack = gtk::Stack::new();
@@ -403,8 +420,6 @@ pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: boo
     let (hs_page, hs_scroll, hs_toast, hs_result) = build_page("hs", &hs_body);
     stack.add_named(&hs_page, Some("slusalice"));
     stack.set_visible_child_name(if headset_first { "slusalice" } else { "mis" });
-    restore.set_visible(!headset_first);
-    hs_restore.set_visible(headset_first);
     shell.append(&stack);
 
     // An invisible area over the whole window: tells when its width changes.
@@ -418,13 +433,13 @@ pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: boo
     window.set_content(Some(&root));
 
     let ui = Rc::new(Ui {
-        window: window.clone(),
+        window,
         shell,
-        rail,
-        rail_space,
-        rail_mouse: rail_mouse.clone(),
-        rail_head: rail_head.clone(),
-        stack: stack.clone(),
+        rail: bar.rail,
+        rail_space: bar.space,
+        rail_mouse: bar.mouse,
+        rail_head: bar.head,
+        stack,
         mouse,
         mouse_page,
         mouse_scroll,
@@ -437,8 +452,8 @@ pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: boo
         hs_scroll,
         hs_toast,
         hs_result,
-        hs_restore: hs_restore.clone(),
-        restore: restore.clone(),
+        hs_restore: bar.hs_restore,
+        restore: bar.restore,
         result,
         mouse_status: RefCell::new(None),
         base: RefCell::new(None),
@@ -463,7 +478,15 @@ pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: boo
     render_loading(&ui);
     mouse_card::update_actions(&ui);
 
-    let u = Rc::downgrade(&ui);
+    wire(&ui, &width_probe);
+    finish_before_closing(&ui);
+    headset_card::watch_mic(&ui);
+    ui
+}
+
+/// Connects what the window itself has: its width, the bar and F5.
+fn wire(ui: &Rc<Ui>, width_probe: &gtk::DrawingArea) {
+    let u = Rc::downgrade(ui);
     width_probe.connect_resize(move |_, w, _| {
         let Some(u) = u.upgrade() else { return };
         if u.page_width.replace(w) != w {
@@ -472,8 +495,8 @@ pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: boo
         }
     });
 
-    for (b, id) in [(&rail_mouse, "mis"), (&rail_head, "slusalice")] {
-        let u = Rc::downgrade(&ui);
+    for (b, id) in [(&ui.rail_mouse, "mis"), (&ui.rail_head, "slusalice")] {
+        let u = Rc::downgrade(ui);
         b.connect_toggled(move |b| {
             if !b.is_active() {
                 return;
@@ -488,7 +511,7 @@ pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: boo
     // F5 reads the devices again (there is no button for it).
     let keys = gtk::ShortcutController::new();
     keys.set_scope(gtk::ShortcutScope::Global);
-    let u = Rc::downgrade(&ui);
+    let u = Rc::downgrade(ui);
     keys.add_shortcut(gtk::Shortcut::new(
         gtk::ShortcutTrigger::parse_string("F5"),
         Some(gtk::CallbackAction::new(move |_, _| {
@@ -498,15 +521,12 @@ pub fn build_ui(window: adw::ApplicationWindow, start_tab: &str, demo_mouse: boo
             glib::Propagation::Stop
         })),
     ));
-    window.add_controller(keys);
+    ui.window.add_controller(keys);
 
     let u = ui.clone();
-    restore.connect_clicked(move |_| mouse_card::on_restore(&u));
+    ui.restore.connect_clicked(move |_| mouse_card::on_restore(&u));
     let u = ui.clone();
-    hs_restore.connect_clicked(move |_| headset_card::on_restore(&u));
-    finish_before_closing(&ui);
-    headset_card::watch_mic(&ui);
-    ui
+    ui.hs_restore.connect_clicked(move |_| headset_card::on_restore(&u));
 }
 
 /// Longest wait for a running write after the window was closed.
