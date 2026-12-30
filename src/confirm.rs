@@ -138,12 +138,9 @@ fn seconds(ms: u32) -> String {
     format!("{s} s")
 }
 
-fn on_off(on: bool) -> (&'static str, &'static str) {
-    if on {
-        ("check", "uključeno")
-    } else {
-        ("off", "isključeno")
-    }
+fn on_off(on: bool) -> Side {
+    let (icon, tip) = if on { ("check", "uključeno") } else { ("off", "isključeno") };
+    (Val::Icon(icon), tip.into())
 }
 
 /// How an action is named in the confirmation: a keyboard shortcut as "Ctrl+Shift+T" (not as
@@ -155,7 +152,7 @@ pub fn action_text(m: &crate::mouse::Mapping) -> String {
     }
 }
 
-fn action(m: &crate::mouse::Mapping) -> (Val, String) {
+fn action(m: &crate::mouse::Mapping) -> Side {
     let tip = action_text(m);
     match art::action_icon(m) {
         Some(i) => (Val::Icon(i), tip),
@@ -167,151 +164,99 @@ fn sentence(name: &str, old: &str, new: &str) -> String {
     format!("{name}: iz {old} u {new}")
 }
 
+/// One side of a change with its tooltip.
+type Side = (Val, String);
+
+fn text(t: String) -> Side {
+    (Val::Text(t.clone()), t)
+}
+
+/// A number, with its unit only in the tooltip.
+fn number(n: String, unit: &str) -> Side {
+    let tip = format!("{n}{unit}");
+    (Val::Num(n), tip)
+}
+
+fn led_effect(m: LedMode) -> Side {
+    (Val::Icon(mode_icon(m)), labels::led_mode_text(m))
+}
+
+impl Row {
+    /// "Logo · efekt" is read out as "Logo, efekt".
+    fn new(icon: &'static str, tag: impl Into<String>, name: impl Into<String>, old: Side, new: Side) -> Row {
+        let name = name.into();
+        let sentence = sentence(&name.replace(" · ", ", "), &old.1, &new.1);
+        Row { icon, kind: None, tag: tag.into(), name, old: old.0, new: new.0, old_tip: old.1, new_tip: new.1, sentence, warn: None }
+    }
+
+    fn kind(self, kind: &'static str) -> Row {
+        Row { kind: Some(kind), ..self }
+    }
+
+    fn warn(mut self, warn: Option<String>) -> Row {
+        if let Some(w) = &warn {
+            self.sentence = format!("{}. {w}", self.sentence);
+        }
+        Row { warn, ..self }
+    }
+}
+
 /// The row of one write operation (`from` = the mouse now, `to` = after the write).
 fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
-    let pi = op.profile();
-    let p = from.profile(pi);
-    let tp = to.profile(pi);
-    let res = |i: u32| p.and_then(|p| p.level(i));
+    let p = from.profile(op.profile());
+    let level = |i: u32| p.and_then(|p| p.level(i));
     let led = |i: u32| p.and_then(|p| p.led(i));
     let q = || "?".to_string();
-    let lost = |i: u32| res(i).filter(|r| !r.disabled && levels::is_special(r)).map(|r| lost_short(&r.dpi.label()));
-    let num = |old: String, new: String, unit: &str, icon: &'static str, tag: String, name: String| Row {
-        icon,
-        kind: None,
-        tag,
-        sentence: sentence(&name, &format!("{old}{unit}"), &format!("{new}{unit}")),
-        name,
-        old_tip: format!("{old}{unit}"),
-        new_tip: format!("{new}{unit}"),
-        old: Val::Num(old),
-        new: Val::Num(new),
-        warn: None,
-    };
+    let lost = |i: u32| level(i).filter(|r| !r.disabled && levels::is_special(r)).map(|r| lost_short(&r.dpi.label()));
     match op {
         WriteOp::ReportRate { hz, .. } => {
-            let mut r = num(p.and_then(|p| p.report_rate).map(|v| v.to_string()).unwrap_or_else(q), hz.to_string(), " Hz", "bolt", String::new(), "Brzina".into());
-            r.sentence = r.sentence.replacen("Brzina", "Brzina javljanja", 1);
-            r
+            let old = p.and_then(|p| p.report_rate).map(|v| v.to_string()).unwrap_or_else(q);
+            let (old, new) = (number(old, " Hz"), number(hz.to_string(), " Hz"));
+            let sentence = sentence("Brzina javljanja", &old.1, &new.1);
+            Row { sentence, ..Row::new("bolt", "", "Brzina", old, new) }
         }
-        WriteOp::ResolutionDpi { res: i, dpi, .. } => {
-            let mut r = num(res(*i).map(|r| r.dpi.label()).unwrap_or_else(q), dpi.label(), " DPI", "gauge", format!("R{}", i + 1), format!("Razina {}", i + 1));
-            r.warn = lost(*i);
-            if let Some(w) = &r.warn {
-                r.sentence = format!("{}. {w}", r.sentence);
-            }
-            r
+        WriteOp::ResolutionDpi { res, dpi, .. } => {
+            let old = level(*res).map(|r| r.dpi.label()).unwrap_or_else(q);
+            Row::new("gauge", format!("R{}", res + 1), format!("Razina {}", res + 1), number(old, " DPI"), number(dpi.label(), " DPI")).warn(lost(*res))
         }
-        WriteOp::ResolutionEnabled { res: i, enabled, .. } => {
-            let (oi, ot) = on_off(!enabled);
-            let (ni, nt) = on_off(*enabled);
-            let name = format!("Razina {}", i + 1);
-            let warn = if *enabled { None } else { lost(*i) };
-            let mut s = sentence(&name, ot, nt);
-            if let Some(w) = &warn {
-                s = format!("{s}. {w}");
-            }
-            Row { icon: "gauge", kind: None, tag: format!("R{}", i + 1), name, old: Val::Icon(oi), new: Val::Icon(ni), old_tip: ot.into(), new_tip: nt.into(), sentence: s, warn }
+        WriteOp::ResolutionEnabled { res, enabled, .. } => {
+            let warn = if *enabled { None } else { lost(*res) };
+            Row::new("gauge", format!("R{}", res + 1), format!("Razina {}", res + 1), on_off(!enabled), on_off(*enabled)).warn(warn)
         }
-        WriteOp::ResolutionDefault { res: i, .. } | WriteOp::ResolutionActive { res: i, .. } => {
+        WriteOp::ResolutionDefault { res, .. } | WriteOp::ResolutionActive { res, .. } => {
             let default = matches!(op, WriteOp::ResolutionDefault { .. });
             let old = p.and_then(|p| p.resolutions.iter().find(|r| if default { r.default } else { r.active }));
-            let new_dpi = tp.and_then(|p| p.level(*i)).map(|r| r.dpi.label()).unwrap_or_else(q);
-            let old_t = old.map(|r| format!("razina {} ({} DPI)", r.index + 1, r.dpi.label())).unwrap_or_else(q);
-            let new_t = format!("razina {} ({new_dpi} DPI)", i + 1);
-            let name = if default { "Zadana razina" } else { "Aktivna razina" };
-            Row {
-                icon: if default { "star" } else { "gauge" },
-                kind: None,
-                tag: String::new(),
-                name: name.into(),
-                old: Val::Num(old.map(|r| format!("R{}", r.index + 1)).unwrap_or_else(q)),
-                new: Val::Num(format!("R{}", i + 1)),
-                sentence: sentence(name, &old_t, &new_t),
-                old_tip: old_t,
-                new_tip: new_t,
-                warn: None,
-            }
+            let new_dpi = to.profile(op.profile()).and_then(|p| p.level(*res)).map(|r| r.dpi.label()).unwrap_or_else(q);
+            let side = |i: u32, dpi: String| (Val::Num(format!("R{}", i + 1)), format!("razina {} ({dpi} DPI)", i + 1));
+            let old = old.map(|r| side(r.index, r.dpi.label())).unwrap_or_else(|| number(q(), ""));
+            let (icon, name) = if default { ("star", "Zadana razina") } else { ("gauge", "Aktivna razina") };
+            Row::new(icon, "", name, old, side(*res, new_dpi))
         }
         WriteOp::ButtonMapping { button, mapping, .. } => {
-            let old_m = p.and_then(|p| p.button(*button)).map(|b| b.mapping.clone());
-            let (old, old_tip) = old_m.as_ref().map(action).unwrap_or((Val::Text(q()), q()));
-            let (new, new_tip) = action(mapping);
+            let old = p.and_then(|p| p.button(*button)).map(|b| action(&b.mapping)).unwrap_or_else(|| text(q()));
             let name = art::mouse_button_short(*button);
-            Row { icon: "", kind: None, tag: name.clone(), sentence: sentence(&name, &old_tip, &new_tip), name, old, new, old_tip, new_tip, warn: None }
+            Row::new("", name.clone(), name, old, action(mapping))
         }
         WriteOp::LedMode { led: i, mode, .. } => {
-            let name = format!("{} · efekt", labels::g502_led_name(*i));
-            let old = led(*i).map(|l| l.mode);
-            let old_tip = old.map(labels::led_mode_text).unwrap_or_else(q);
-            let new_tip = labels::led_mode_text(*mode);
-            Row {
-                icon: led_icon(*i),
-                kind: None,
-                tag: String::new(),
-                sentence: sentence(&format!("{}, efekt", labels::g502_led_name(*i)), &old_tip, &new_tip),
-                name,
-                old: Val::Icon(old.map(mode_icon).unwrap_or("off")),
-                new: Val::Icon(mode_icon(*mode)),
-                old_tip,
-                new_tip,
-                warn: None,
-            }
+            let old = led(*i).map(|l| led_effect(l.mode)).unwrap_or_else(|| (Val::Icon("off"), q()));
+            Row::new(led_icon(*i), "", format!("{} · efekt", labels::g502_led_name(*i)), old, led_effect(*mode))
         }
         WriteOp::LedColor { led: i, color, .. } => {
-            let name = labels::g502_led_name(*i);
-            let old = led(*i).map(|l| l.color);
-            let old_tip = old.map(art::hex).unwrap_or_else(q);
-            let new_tip = art::hex(*color);
-            Row {
-                icon: led_icon(*i),
-                kind: None,
-                tag: String::new(),
-                sentence: sentence(&name, &old_tip, &new_tip),
-                name,
-                old: old.map(|c| Val::Look(Look::Color(c))).unwrap_or(Val::Text(q())),
-                new: Val::Look(Look::Color(*color)),
-                old_tip,
-                new_tip,
-                warn: None,
-            }
+            let side = |c| (Val::Look(Look::Color(c)), art::hex(c));
+            let old = led(*i).map(|l| side(l.color)).unwrap_or_else(|| text(q()));
+            Row::new(led_icon(*i), "", labels::g502_led_name(*i), old, side(*color))
         }
         WriteOp::LedBrightness { led: i, brightness, .. } => {
             let old = led(*i).map(|l| percent(l.brightness)).unwrap_or_else(q);
-            let new = percent(*brightness);
-            Row {
-                icon: led_icon(*i),
-                kind: Some("sun"),
-                tag: String::new(),
-                name: format!("{} · svjetlina", labels::g502_led_name(*i)),
-                sentence: sentence(&format!("{}, svjetlina", labels::g502_led_name(*i)), &old, &new),
-                old_tip: old.clone(),
-                new_tip: new.clone(),
-                old: Val::Text(old),
-                new: Val::Text(new),
-                warn: None,
-            }
+            Row::new(led_icon(*i), "", format!("{} · svjetlina", labels::g502_led_name(*i)), text(old), text(percent(*brightness))).kind("sun")
         }
         WriteOp::LedDuration { led: i, ms, .. } => {
             let old = led(*i).map(|l| seconds(l.duration_ms)).unwrap_or_else(q);
-            let new = seconds(*ms);
-            Row {
-                icon: led_icon(*i),
-                kind: Some("timer"),
-                tag: String::new(),
-                name: format!("{} · trajanje", labels::g502_led_name(*i)),
-                sentence: sentence(&format!("{}, trajanje", labels::g502_led_name(*i)), &old, &new),
-                old_tip: old.clone(),
-                new_tip: new.clone(),
-                old: Val::Text(old),
-                new: Val::Text(new),
-                warn: None,
-            }
+            Row::new(led_icon(*i), "", format!("{} · trajanje", labels::g502_led_name(*i)), text(old), text(seconds(*ms))).kind("timer")
         }
         WriteOp::ProfileActive { profile } => {
             let old = from.active_profile().map(|p| (p.index + 1).to_string()).unwrap_or_else(q);
-            let new = (profile + 1).to_string();
-            num(old, new, "", "user", String::new(), "Aktivni profil".into())
+            Row::new("user", "", "Aktivni profil", number(old, ""), number((profile + 1).to_string(), ""))
         }
     }
 }
@@ -373,91 +318,37 @@ pub fn known_effect_icon(effect: u16) -> Option<&'static str> {
 fn light_rows(name: &str, now: &Light, copy: &Light) -> Vec<Row> {
     let mut rows = Vec::new();
     // No logo icon: the headset has no light in its logo.
-    let icon = "sun";
-    let tag = name.to_string();
+    let row = |part: &str, old: Side, new: Side| Row::new("sun", name, format!("{name}{part}"), old, new);
+    let effect = |l: &Light, tip: String| (Val::Icon(effect_icon(l.effect)), tip);
     if now.effect != copy.effect {
-        let (o, n) = (g733::effect_name(now.effect), g733::effect_name(copy.effect));
-        rows.push(Row {
-            icon,
-            kind: None,
-            tag: tag.clone(),
-            name: format!("{name} · efekt"),
-            sentence: sentence(&format!("{name}, efekt"), &o, &n),
-            old: Val::Icon(effect_icon(now.effect)),
-            new: Val::Icon(effect_icon(copy.effect)),
-            old_tip: o,
-            new_tip: n,
-            warn: None,
-        });
+        rows.push(row(" · efekt", effect(now, g733::effect_name(now.effect)), effect(copy, g733::effect_name(copy.effect))));
     }
     if copy.uses_color() && (!now.uses_color() || now.color() != copy.color()) {
-        let old = if now.uses_color() { Look::Color(now.color()) } else { art::light_look(now) };
-        let o = if now.uses_color() { art::hex(now.color()) } else { g733::effect_name(now.effect) };
-        let n = art::hex(copy.color());
-        rows.push(Row {
-            icon,
-            kind: None,
-            tag: tag.clone(),
-            name: name.to_string(),
-            sentence: sentence(name, &o, &n),
-            old: match old {
+        let colour = |l: &Light| (Val::Look(Look::Color(l.color())), art::hex(l.color()));
+        let old = if now.uses_color() {
+            colour(now)
+        } else {
+            let val = match art::light_look(now) {
                 Look::Off => Val::Icon("off"),
                 look => Val::Look(look),
-            },
-            new: Val::Look(Look::Color(copy.color())),
-            old_tip: o,
-            new_tip: n,
-            warn: None,
-        });
+            };
+            (val, g733::effect_name(now.effect))
+        };
+        rows.push(row("", old, colour(copy)));
     }
     if let Some(b) = copy.brightness() {
         if now.brightness() != Some(b) {
-            let o = now.brightness().map(|v| format!("{v}%")).unwrap_or_else(|| "—".into());
-            let n = format!("{b}%");
-            rows.push(Row {
-                icon,
-                kind: None,
-                tag: tag.clone(),
-                name: format!("{name} · svjetlina"),
-                sentence: sentence(&format!("{name}, svjetlina"), &o, &n),
-                old: Val::Text(o.clone()),
-                new: Val::Text(n.clone()),
-                old_tip: o,
-                new_tip: n,
-                warn: None,
-            });
+            let old = now.brightness().map(|v| format!("{v}%")).unwrap_or_else(|| "—".into());
+            rows.push(row(" · svjetlina", text(old), text(format!("{b}%"))));
         }
     }
     if copy.uses_brightness() && now.period_ms() != copy.period_ms() {
-        let (o, n) = (seconds(now.period_ms() as u32), seconds(copy.period_ms() as u32));
-        rows.push(Row {
-            icon,
-            kind: Some("timer"),
-            tag: tag.clone(),
-            name: format!("{name} · brzina"),
-            sentence: sentence(&format!("{name}, brzina"), &o, &n),
-            old: Val::Text(o.clone()),
-            new: Val::Text(n.clone()),
-            old_tip: o,
-            new_tip: n,
-            warn: None,
-        });
+        let period = |l: &Light| text(seconds(l.period_ms() as u32));
+        rows.push(row(" · brzina", period(now), period(copy)).kind("timer"));
     }
     if rows.is_empty() {
         // Something else in the effect's bytes differs: name the effect so nothing sent is missing.
-        let (o, n) = (g733::light_text(now), g733::light_text(copy));
-        rows.push(Row {
-            icon,
-            kind: None,
-            tag,
-            name: name.to_string(),
-            sentence: sentence(name, &o, &n),
-            old: Val::Icon(effect_icon(now.effect)),
-            new: Val::Icon(effect_icon(copy.effect)),
-            old_tip: o,
-            new_tip: n,
-            warn: None,
-        });
+        rows.push(row("", effect(now, g733::light_text(now)), effect(copy, g733::light_text(copy))));
     }
     rows
 }
@@ -467,52 +358,18 @@ pub fn headset_restore_sheet(now: &G733State, copy: &G733State) -> Sheet {
     let mut rows = Vec::new();
     if let (Some(a), Some(b)) = (&now.eq, &copy.eq) {
         if a != b {
-            let (o, n) = (g733::eq_text(a), g733::eq_text(b));
-            rows.push(Row {
-                icon: "flat",
-                kind: None,
-                tag: String::new(),
-                name: "Ekvilizator".into(),
-                sentence: sentence("Ekvilizator", &o, &n),
-                old: Val::Eq(a.clone()),
-                new: Val::Eq(b.clone()),
-                old_tip: o,
-                new_tip: n,
-                warn: None,
-            });
+            let side = |eq: &Vec<i8>| (Val::Eq(eq.clone()), g733::eq_text(eq));
+            rows.push(Row::new("flat", "", "Ekvilizator", side(a), side(b)));
         }
     }
     if let (Some(a), Some(b)) = (now.sidetone, copy.sidetone) {
         if a != b {
-            rows.push(Row {
-                icon: "ear",
-                kind: None,
-                tag: String::new(),
-                name: "Vlastiti glas".into(),
-                sentence: sentence("Vlastiti glas", &a.to_string(), &b.to_string()),
-                old: Val::Num(a.to_string()),
-                new: Val::Num(b.to_string()),
-                old_tip: a.to_string(),
-                new_tip: b.to_string(),
-                warn: None,
-            });
+            rows.push(Row::new("ear", "", "Vlastiti glas", number(a.to_string(), ""), number(b.to_string(), "")));
         }
     }
     if let (Some(a), Some(b)) = (now.auto_off, copy.auto_off) {
         if a != b {
-            let (o, n) = (g733::auto_off_text(a), g733::auto_off_text(b));
-            rows.push(Row {
-                icon: "timer",
-                kind: None,
-                tag: String::new(),
-                name: "Gašenje".into(),
-                sentence: sentence("Gašenje", &o, &n),
-                old: Val::Text(o.clone()),
-                new: Val::Text(n.clone()),
-                old_tip: o,
-                new_tip: n,
-                warn: None,
-            });
+            rows.push(Row::new("timer", "", "Gašenje", text(g733::auto_off_text(a)), text(g733::auto_off_text(b))));
         }
     }
     for (z, l) in &copy.lights {
