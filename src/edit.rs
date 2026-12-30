@@ -13,7 +13,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::art::{self, hex};
+use crate::art::{self, hex, START_COLOR};
 use crate::backup;
 use crate::keys::MODIFIER_KEYS;
 use crate::labels;
@@ -346,9 +346,6 @@ pub fn led_shows_brightness(m: LedMode) -> bool {
 pub fn led_shows_color(m: LedMode) -> bool {
     led_uses_color(m)
 }
-
-/// Colour of a LED that had none when it gets an effect with a colour.
-pub const START_COLOR: (u8, u8, u8) = (0x61, 0xD6, 0xFF);
 
 /// Changes the mode of a collected LED. A mode that shows brightness never starts at 0
 /// (the 0 read in "Stalno" would make the LED dark), so it gets full brightness then.

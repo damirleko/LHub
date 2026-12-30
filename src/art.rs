@@ -16,6 +16,8 @@ pub const MOUSE_SIZE: (f64, f64) = (1248.0, 2088.0);
 pub const HEADSET_SIZE: (f64, f64) = (1470.0, 1764.0);
 /// A zone that is off (or black).
 pub const ZONE_OFF: &str = "#39424E";
+/// Colour of a light that had none when it gets an effect with a colour.
+pub const START_COLOR: (u8, u8, u8) = (0x61, 0xD6, 0xFF);
 const RAINBOW_ID: &str = "moji-duga";
 
 /// How a lighting zone looks on a drawing or a circle.

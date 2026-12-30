@@ -1102,10 +1102,6 @@ fn set_value_quietly(sc: &gtk::Scale, v: f64) {
     }
 }
 
-fn db_text(v: i8) -> String {
-    if v > 0 { format!("+{v}") } else { v.to_string() }
-}
-
 /// Sends `changes` unless the headset already has them.
 fn run_if(ui: &Rc<Ui>, differs: bool, changes: Vec<Change>) {
     if differs {
@@ -1317,14 +1313,7 @@ pub type MicIo = fn(MicOp) -> (Result<(), String>, MicStatus);
 #[cfg_attr(test, allow(dead_code))]
 fn system_mic(op: MicOp) -> (Result<(), String>, MicStatus) {
     let Some(paths) = MicPaths::system() else {
-        let none = MicStatus {
-            on: false,
-            present: false,
-            problem: None,
-            threshold: mic::DEFAULT_THRESHOLD,
-            available: false,
-        };
-        return (Err("HOME nije postavljen.".into()), none);
+        return (Err("HOME nije postavljen.".into()), MicStatus::off(false));
     };
     let runner = SystemRunner::default();
     let done = match op {
@@ -1781,7 +1770,7 @@ fn zero_bar(sc: &gtk::Scale, min: f64, max: f64) -> gtk::Overlay {
             let _ = cr.fill();
         }
         if h2.get() || sc.has_focus() {
-            let t = format!("{} dB", db_text(sc.value().round() as i8));
+            let t = format!("{} dB", g733::db_text(sc.value().round() as i8));
             cr.select_font_face(FONT, cairo::FontSlant::Normal, cairo::FontWeight::Bold);
             cr.set_font_size(12.0);
             let w = cr.text_extents(&t).map(|e| e.x_advance()).unwrap_or(0.0);

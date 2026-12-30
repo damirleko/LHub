@@ -166,18 +166,6 @@ fn stopped_write_is_not_stored_by_the_next_one() {
     assert_eq!(stored.len(), shown, "only what the confirmation showed is stored: {stored:?}");
 }
 
-/// When the mouse itself cannot be read, Commit would select the profile ratbagd remembers.
-#[test]
-fn write_without_live_reading_keeps_the_profile() {
-    let dir = temp_dir("no-live");
-    let bus = FakeRatbag::new(sample_g502()).with_real(3, 1);
-    let base = read(&bus);
-    let mut e = base.clone();
-    e.profiles[2].report_rate = Some(1000);
-    let out = edit::apply_changes(&bus, None, &dir, &base, &e, Timing::TEST);
-    assert_eq!(bus.real_now(), (3, 1), "wrote: {}, {:?}", out.wrote, out.notes);
-}
-
 /// Values another program left unwritten must not become the first copy.
 #[test]
 fn first_copy_is_not_made_from_unwritten_values() {

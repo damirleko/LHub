@@ -80,6 +80,13 @@ pub struct MicStatus {
     pub available: bool,
 }
 
+impl MicStatus {
+    /// Not switched on, with the usual threshold.
+    pub fn off(available: bool) -> Self {
+        MicStatus { on: false, present: false, problem: None, threshold: DEFAULT_THRESHOLD, available }
+    }
+}
+
 /// What our file remembers.
 #[derive(Debug, Clone)]
 struct Meta {
@@ -276,13 +283,7 @@ fn remove_autostart(runner: &dyn CommandRunner, paths: &MicPaths) -> Result<(), 
 
 /// The state as it really is; never changes anything.
 pub fn status(runner: &dyn CommandRunner, paths: &MicPaths) -> MicStatus {
-    let mut s = MicStatus {
-        on: false,
-        present: false,
-        problem: None,
-        threshold: DEFAULT_THRESHOLD,
-        available: paths.plugin.exists(),
-    };
+    let mut s = MicStatus::off(paths.plugin.exists());
     if let Ok(Ours::Mine(meta, text)) = read_ours(paths) {
         s.present = true;
         s.threshold = meta.threshold;
