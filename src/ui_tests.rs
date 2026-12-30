@@ -3,6 +3,7 @@
 //! everything runs in one test. Without a display they are skipped.
 
 use std::rc::Rc;
+use std::sync::Mutex;
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
@@ -15,9 +16,11 @@ use lhub::headset::{Battery, Headset, HeadsetStatus};
 use lhub::hidpp::Hidpp;
 use lhub::edit;
 use lhub::labels;
+use lhub::mic::MicStatus;
 use lhub::mouse::{self, Dpi, LedMode, Mapping, MouseStatus};
 use lhub::onboard::{HidppMouse, Live, LiveMouse};
 
+use crate::headset_card::MicOp;
 use crate::mouse_card::LiveState;
 
 use crate::{build_ui, confirm_view, headset_card, mouse_card, view, Ui};
@@ -749,6 +752,139 @@ fn icons_are_named() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Čisti mikrofon (the sound system is a fake: `fake_mic` is all a test build can call)
+// ---------------------------------------------------------------------------
+
+struct FakeMic {
+    status: MicStatus,
+    fail: Option<&'static str>,
+    calls: Vec<MicOp>,
+}
+
+static FAKE_MIC: Mutex<FakeMic> = Mutex::new(FakeMic {
+    status: MicStatus { on: false, threshold: 50, available: true },
+    fail: None,
+    calls: Vec::new(),
+});
+
+pub fn fake_mic(op: MicOp) -> (Result<(), String>, MicStatus) {
+    // Slow enough for a second click to come while this one runs.
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    let mut f = FAKE_MIC.lock().unwrap();
+    if op != MicOp::Read {
+        f.calls.push(op);
+        if let Some(why) = f.fail.take() {
+            return (Err(why.into()), f.status);
+        }
+    }
+    match op {
+        MicOp::Read => {}
+        MicOp::On(v) => (f.status.on, f.status.threshold) = (true, v),
+        // Nothing is stored when off.
+        MicOp::Off => (f.status.on, f.status.threshold) = (false, 50),
+        MicOp::Level(v) => f.status.threshold = v,
+    }
+    (Ok(()), f.status)
+}
+
+fn mic_ui(available: bool, headset: Option<Result<g733::G733State, ReadError>>) -> (Rc<Ui>, gtk::Switch, gtk::Scale) {
+    headset_card::forget_mic();
+    *FAKE_MIC.lock().unwrap() =
+        FakeMic { status: MicStatus { on: false, threshold: 50, available }, fail: None, calls: Vec::new() };
+    let ui = new_ui("slusalice");
+    *ui.g733.borrow_mut() = headset;
+    headset_card::render(&ui);
+    headset_card::mic_run(&ui, MicOp::Read);
+    settle(200);
+    let (sw, sc) = mic_controls(&ui);
+    (ui, sw, sc)
+}
+
+fn mic_controls(ui: &Rc<Ui>) -> (gtk::Switch, gtk::Scale) {
+    (named(ui, "k-mic-switch").downcast().unwrap(), named(ui, "k-mic-level").downcast().unwrap())
+}
+
+fn mic_calls() -> Vec<MicOp> {
+    std::mem::take(&mut FAKE_MIC.lock().unwrap().calls)
+}
+
+fn clean_mic_switches_once() {
+    let (_ui, sw, sc) = mic_ui(true, Some(Ok(fake_state())));
+    assert!(!sw.is_active() && sw.is_sensitive(), "off the first time");
+    assert_eq!(sc.value(), 50.0);
+    assert!(mic_calls().is_empty(), "reading changes nothing");
+    sw.set_active(true);
+    assert!(!sw.is_sensitive() && !sc.is_sensitive(), "locked while it runs");
+    assert!(headset_card::waiting(), "closing the window waits");
+    // A second click before the first is done.
+    sw.set_active(false);
+    assert!(sw.is_active(), "still shows what was asked");
+    settle(300);
+    assert_eq!(mic_calls(), [MicOp::On(50)]);
+    assert!(sw.is_active() && sw.is_sensitive() && !headset_card::waiting());
+    sw.set_active(false);
+    settle(300);
+    assert_eq!(mic_calls(), [MicOp::Off]);
+    assert!(!sw.is_active());
+}
+
+fn clean_mic_slider() {
+    let (ui, sw, sc) = mic_ui(true, Some(Ok(fake_state())));
+    headset_card::mic_level(&ui, 30);
+    settle(200);
+    assert!(mic_calls().is_empty(), "off: nothing is written");
+    sw.set_active(true);
+    settle(300);
+    assert_eq!(mic_calls(), [MicOp::On(30)]);
+    headset_card::mic_level(&ui, 80);
+    settle(300);
+    assert_eq!(mic_calls(), [MicOp::Level(80)]);
+    assert_eq!(sc.value(), 80.0);
+    sw.set_active(false);
+    settle(300);
+    assert_eq!(sc.value(), 80.0, "off keeps where it was put");
+}
+
+fn clean_mic_failure_shows_the_truth() {
+    let (ui, sw, _) = mic_ui(true, Some(Ok(fake_state())));
+    FAKE_MIC.lock().unwrap().fail = Some("Filter se nije pokrenuo.");
+    sw.set_active(true);
+    settle(300);
+    assert!(!sw.is_active() && sw.is_sensitive(), "back to off");
+    assert!(ui.hs_result.get_visible());
+    assert!(page_text(ui.hs_result.upcast_ref()).contains("Filter se nije pokrenuo."));
+    sw.set_active(true);
+    settle(300);
+    assert!(sw.is_active());
+    assert!(!ui.hs_result.get_visible(), "the old error goes after a success");
+}
+
+fn clean_mic_works_with_the_headset_off() {
+    for headset in [None, Some(Err(ReadError::Offline("ne odgovaraju".into())))] {
+        let (_ui, sw, sc) = mic_ui(true, headset);
+        assert!(sw.is_sensitive() && sc.is_sensitive());
+        sw.set_active(true);
+        settle(300);
+        assert_eq!(mic_calls(), [MicOp::On(50)]);
+    }
+    // Read while on and then off: the rest greys out, this tile does not.
+    let (ui, ..) = mic_ui(true, Some(Ok(fake_state())));
+    *ui.g733.borrow_mut() = Some(Err(ReadError::Offline("ne odgovaraju".into())));
+    headset_card::render(&ui);
+    spin();
+    assert!(!named(&ui, "k-sidetone").is_sensitive());
+    let (sw, sc) = mic_controls(&ui);
+    assert!(sw.is_sensitive() && sc.is_sensitive());
+}
+
+fn clean_mic_without_the_package() {
+    let (ui, sw, sc) = mic_ui(false, Some(Ok(fake_state())));
+    assert!(!sw.is_sensitive() && !sc.is_sensitive());
+    assert!(page_text(ui.hs_page.upcast_ref()).contains("Nedostaje paket za čišćenje šuma"));
+    assert!(mic_calls().is_empty());
+}
+
 #[test]
 fn window_checks() {
     if gtk::init().is_err() || adw::init().is_err() || gdk::Display::default().is_none() {
@@ -806,6 +942,12 @@ fn window_checks() {
     confirm_follows_window_size();
     scrollbar_stays_off_the_buttons(1265, 620);
     scrollbar_stays_off_the_buttons(400, 700);
+    // Čisti mikrofon.
+    clean_mic_switches_once();
+    clean_mic_slider();
+    clean_mic_failure_shows_the_truth();
+    clean_mic_works_with_the_headset_off();
+    clean_mic_without_the_package();
 }
 
 fn all_widgets(w: &gtk::Widget, out: &mut Vec<gtk::Widget>) {

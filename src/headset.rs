@@ -3,13 +3,74 @@
 //! Only `-o json` (status + battery) is run. Sidetone, lighting and the equalizer go over
 //! HID++ (see `g733.rs`), never through headsetcontrol.
 
-use std::io::Read;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{self, Read};
+use std::os::fd::AsRawFd;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 /// USB product id of the G733 as printed by headsetcontrol.
 pub const G733_PRODUCT_ID: &str = "0x0ab5";
 pub const LOGITECH_VENDOR_ID: &str = "0x046d";
+
+/// Error text when the other LHub process keeps the headset for longer than `LOCK_WAIT`.
+pub const BUSY: &str = "Slušalice trenutno čita drugi dio LHuba.";
+/// Longer than one `headsetcontrol` run is allowed to take.
+const LOCK_WAIT: Duration = Duration::from_secs(8);
+
+/// Holds the lock until the last clone is dropped.
+pub type DeviceLock = Arc<File>;
+
+/// Where the lock files and the file for the bar live.
+pub fn runtime_dir() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join("lhub"))
+}
+
+thread_local! {
+    static HELD: RefCell<HashMap<PathBuf, Weak<File>>> = RefCell::default();
+}
+
+/// Cross-process `flock` on `path`, waiting at most `wait`. A thread that already holds it gets the
+/// same lock again instead of waiting for itself.
+pub fn lock_file(path: &Path, wait: Duration) -> io::Result<DeviceLock> {
+    if let Some(held) = HELD.with(|h| h.borrow().get(path).and_then(Weak::upgrade)) {
+        return Ok(held);
+    }
+    let file = File::options().create(true).append(true).open(path)?;
+    let deadline = Instant::now() + wait;
+    // SAFETY: flock on a file descriptor that stays open for the whole call.
+    while unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::WouldBlock {
+            return Err(e);
+        }
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, BUSY));
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let lock = Arc::new(file);
+    HELD.with(|h| h.borrow_mut().insert(path.to_path_buf(), Arc::downgrade(&lock)));
+    Ok(lock)
+}
+
+/// The lock around every talk to the headset (headsetcontrol and HID++). Without a usable runtime
+/// directory there is nothing to share, so reading goes on unlocked.
+pub fn lock_headset() -> io::Result<Option<DeviceLock>> {
+    let Some(dir) = runtime_dir() else { return Ok(None) };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return Ok(None);
+    }
+    match lock_file(&dir.join("slusalice.lock"), LOCK_WAIT) {
+        Ok(lock) => Ok(Some(lock)),
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Err(e),
+        Err(_) => Ok(None),
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum HeadsetStatus {
@@ -74,6 +135,8 @@ impl Default for SystemRunner {
 
 impl CommandRunner for SystemRunner {
     fn run(&self, program: &str, args: &[&str]) -> std::io::Result<CmdOutput> {
+        // Released when the program has ended.
+        let _lock = if program == "headsetcontrol" { lock_headset()? } else { None };
         let mut child = Command::new(program)
             .args(args)
             .stdin(Stdio::null())

@@ -1,0 +1,13 @@
+# User service: ~/.config/systemd/user/lhub.service
+[Unit]
+Description=LHub: headset battery watch and notifications
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/lhub --pozadina
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target

@@ -7,6 +7,9 @@ in place of G HUB. Written in Rust, made for Omarchy (Arch, Hyprland). The inter
 
 - **G502 HERO:** DPI levels, report rate, buttons, lighting and the 5 on-board profiles.
 - **G733:** 10-band equalizer, sidetone, lighting, auto power-off and battery level.
+- **Battery in the background:** `lhub --pozadina` sends low and full notifications and feeds a
+  battery widget for the Omarchy bar (`traka/damir.lhub`).
+- **Clean microphone:** removes keyboard and fan noise from the G733 microphone through PipeWire.
 - Mouse changes are written only after "Primijeni". A first copy of the settings is saved before
   the first write and can be restored.
 
@@ -14,6 +17,7 @@ in place of G HUB. Written in Rust, made for Omarchy (Arch, Hyprland). The inter
 
 - Rust, GTK 4, libadwaita and librsvg
 - `libratbag` (ratbagd) for the mouse, `headsetcontrol` for the headset battery
+- Optional: `noise-suppression-for-voice` for the clean microphone
 
 ## Build and run
 
@@ -43,6 +47,15 @@ hidraw device:
 ```bash
 sudo cp data/70-moji-uredjaji-mis.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
+```
+
+Battery notifications and the bar widget (Omarchy):
+
+```bash
+cp data/lhub.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now lhub.service
+cp -r traka/damir.lhub ~/.config/omarchy/plugins/
+omarchy bar put damir.lhub --section right
 ```
 
 The first copy of the mouse settings stays in `~/.local/share/moji-uredjaji`, and the udev rules

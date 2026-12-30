@@ -17,5 +17,7 @@ pub mod hidpp;
 pub mod keys;
 pub mod labels;
 pub mod levels;
+pub mod mic;
 pub mod mouse;
 pub mod onboard;
+pub mod watch;

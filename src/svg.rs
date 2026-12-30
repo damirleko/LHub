@@ -75,7 +75,7 @@ pub fn icon_source(name: &str) -> &'static str {
     }
     icons!(
         "aim", "bass", "bat", "bolt", "check", "crtice", "cyc", "down", "ear", "film", "flat", "gauge", "head",
-        "hist", "lc", "left", "logo", "lokot", "mc", "mouse", "next", "off", "plus", "rc", "right", "save", "star", "steps",
+        "hist", "lc", "left", "logo", "lokot", "mc", "mic", "mouse", "next", "off", "plus", "rc", "right", "save", "star", "steps",
         "sun", "timer", "up", "upozorenje", "user", "wave", "x"
     )
 }

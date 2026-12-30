@@ -132,6 +132,8 @@ pub trait HidTransport {
 pub struct Hidraw {
     file: std::fs::File,
     pub path: PathBuf,
+    /// Kept for as long as the node is open (headset only, see `headset::lock_headset`).
+    pub lock: Option<crate::headset::DeviceLock>,
 }
 
 impl Hidraw {
@@ -142,7 +144,7 @@ impl Hidraw {
             .write(true)
             .custom_flags(libc::O_NONBLOCK)
             .open(path)?;
-        Ok(Hidraw { file, path: path.to_path_buf() })
+        Ok(Hidraw { file, path: path.to_path_buf(), lock: None })
     }
 }
 
