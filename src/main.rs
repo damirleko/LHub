@@ -10,7 +10,8 @@
 //! `--pozadina`: no window; watches the headset battery (see `lhub::watch`).
 //!
 //! `--screenshot <file.png>`: open the window, draw ~120 frames after the devices were read,
-//! save the window's picture as PNG and exit. `--tab mis|slusalice` picks the first tab,
+//! save the window's picture as PNG and exit. `--tab mis|slusalice` picks the first tab
+//! (of the open window too, when there is one),
 //! `--size 1337x1070` asks for a fixed window size (for screenshots at a known size).
 
 mod headset_card;
@@ -41,7 +42,7 @@ const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 fn main() -> glib::ExitCode {
     let mut screenshot: Option<PathBuf> = None;
-    let mut tab = "mis".to_string();
+    let mut tab: Option<String> = None;
     let mut size: Option<(i32, i32)> = None;
     let mut demo_mouse = false;
     let mut demo_confirm = false;
@@ -49,9 +50,7 @@ fn main() -> glib::ExitCode {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--tab" => {
-                if let Some(t) = args.next() {
-                    tab = t;
-                }
+                tab = args.next().or(tab);
             }
             "--size" => {
                 size = args.next().and_then(|v| {
@@ -111,6 +110,8 @@ fn main() -> glib::ExitCode {
     };
     let app = adw::Application::builder().application_id(APP_ID).flags(flags).build();
     let shot = Rc::new(screenshot);
+    let asked = tab.clone();
+    let tab = tab.unwrap_or_else(|| "mis".into());
     app.connect_startup(|_| {
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
         let css = gtk::CssProvider::new();
@@ -127,6 +128,13 @@ fn main() -> glib::ExitCode {
         }
         build_window(app, (*shot).clone(), &tab, size, demo_mouse, demo_confirm);
     });
+    // A window that is already open is only brought to the front (see `show_open_window`), so the
+    // asked tab is sent to it first.
+    if let Some(asked) = asked {
+        if app.register(gio::Cancellable::NONE).is_ok() && app.is_remote() {
+            app.activate_action(TAB_ACTION, Some(&asked.to_variant()));
+        }
+    }
     // GTK must not parse our own options.
     app.run_with_args::<&str>(&[])
 }
@@ -152,6 +160,25 @@ fn read_layout() {
         let first = plain.clone().next();
         plain.find(|(k, _)| k.group() == group as i32).or(first).and_then(|(_, key)| key.to_unicode())
     });
+}
+
+/// Name of the action by which a second `lhub --tab` reaches the open window.
+const TAB_ACTION: &str = "tab";
+
+fn tab_action(ui: &Rc<Ui>) -> gio::SimpleAction {
+    let action = gio::SimpleAction::new(TAB_ACTION, Some(glib::VariantTy::STRING));
+    let (mouse, head) = (ui.rail_mouse.downgrade(), ui.rail_head.downgrade());
+    action.connect_activate(move |_, asked| {
+        let button = match asked.and_then(|v| v.str()) {
+            Some("mis") => &mouse,
+            Some("slusalice") => &head,
+            _ => return,
+        };
+        if let Some(b) = button.upgrade() {
+            b.set_active(true);
+        }
+    });
+    action
 }
 
 /// Started again while the window is open: that window comes to the front. There is only ever one
@@ -289,6 +316,7 @@ fn build_window(
         glib::ControlFlow::Continue
     });
 
+    app.add_action(&tab_action(&ui));
     window.present();
     reload(ui);
 }

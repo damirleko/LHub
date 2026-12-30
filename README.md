@@ -7,8 +7,9 @@ in place of G HUB. Written in Rust, made for Omarchy (Arch, Hyprland). The inter
 
 - **G502 HERO:** DPI levels, report rate, buttons, lighting and the 5 on-board profiles.
 - **G733:** 10-band equalizer, sidetone, lighting, auto power-off and battery level.
-- **Battery in the background:** `lhub --pozadina` sends low and full notifications and feeds a
-  battery widget for the Omarchy bar (`traka/damir.lhub`).
+- **Battery in the background:** `lhub --pozadina` sends low and full notifications, a short card
+  when the headset is switched on, and feeds a battery widget for the Omarchy bar
+  (`traka/damir.lhub`).
 - **Clean microphone:** removes keyboard and fan noise from the G733 microphone through PipeWire.
 - Mouse changes are written only after "Primijeni". A first copy of the settings is saved before
   the first write and can be restored.

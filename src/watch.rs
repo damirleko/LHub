@@ -1,19 +1,37 @@
 //! `lhub --pozadina`: reads the headset battery once a minute, writes it to a file the bar widget
 //! reads and sends battery notifications. It only ever reads from the device. The percentage comes
-//! from headsetcontrol, the charge state from the headset itself (`g733::read_charge`).
+//! from headsetcontrol, the charge state from the headset itself (`g733::read_charge`). While the
+//! headset is off it is asked every few seconds, so that switching it on shows a card at once.
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::g733::{self, Charge};
+use crate::g733::{self, Charge, ReadError};
 use crate::headset::{self, Battery, HeadsetStatus, SystemRunner};
+use crate::hidpp::{HidTransport, Hidpp};
 
 pub const FILE: &str = "slusalice.json";
 const EVERY: Duration = Duration::from_secs(60);
+/// How often the headset is asked while it is off, and the loop's step.
+pub const STEP: Duration = Duration::from_secs(3);
+/// A headset seen off for less than this was not switched off: the radio link dropped.
+const MIN_BREAK: u64 = 30;
+/// How long a card waits for the percentage.
+const PERCENT_WAIT: u64 = 6;
+/// A card not sent within this is dropped: it would say what was true long ago.
+const CARD_LIMIT: u64 = 20;
+/// Readings in a row that may disagree with the quick check before the minute is waited for again.
+const MAX_MISSED: u8 = 5;
+/// An unchanged file younger than this (seconds) is not written again.
+const FRESH: u64 = 30;
+const APP: &str = "LHub";
+const ICON: &str = "io.github.damirleko.LHub";
 const LOW: u8 = 15;
 const CRITICAL: u8 = 5;
 /// The low warnings are armed again above this level (or by charging).
@@ -60,6 +78,34 @@ fn reading(status: &HeadsetStatus) -> Option<Reading> {
     })
 }
 
+/// What the quick check says.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Probe {
+    On,
+    Off,
+    Unknown,
+    /// The LHub window has the headset: that says nothing about the headset.
+    Busy,
+}
+
+/// Two messages: where the power feature is, and the charge state.
+pub fn probe_with<T: HidTransport>(h: &mut Hidpp<T>) -> Probe {
+    match g733::read_charge(h) {
+        Ok(_) => Probe::On,
+        Err(e) if e.means_offline() => Probe::Off,
+        Err(_) => Probe::Unknown,
+    }
+}
+
+fn probe() -> Probe {
+    match g733::open_real() {
+        Ok(mut h) => probe_with(&mut h),
+        Err(ReadError::NotConnected) => Probe::Off,
+        Err(ReadError::Busy) => Probe::Busy,
+        Err(_) => Probe::Unknown,
+    }
+}
+
 /// The headset's own state is the better one: headsetcontrol calls a full headset discharging. A
 /// full headset on the charger still counts as charging.
 fn with_charge(mut r: Reading, charge: Option<Charge>) -> Reading {
@@ -76,6 +122,8 @@ fn with_charge(mut r: Reading, charge: Option<Charge>) -> Reading {
 pub enum Notice {
     Low(u8),
     Full,
+    /// The headset was switched on: a card on screen, not a message to keep.
+    On { percent: Option<u8>, charging: bool },
 }
 
 impl Notice {
@@ -83,6 +131,8 @@ impl Notice {
         match self {
             Notice::Low(p) => format!("Slušalice: još {p} %"),
             Notice::Full => "Slušalice su pune".into(),
+            Notice::On { percent: Some(p), .. } => format!("G733: {p} %"),
+            Notice::On { percent: None, .. } => "G733: puni se".into(),
         }
     }
 
@@ -90,6 +140,7 @@ impl Notice {
         match self {
             Notice::Low(_) => "Priključi punjač",
             Notice::Full => "Možeš isključiti punjač",
+            Notice::On { .. } => "",
         }
     }
 }
@@ -163,7 +214,7 @@ impl Memory {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq)]
 struct Snapshot {
     version: u32,
     state: State,
@@ -178,11 +229,30 @@ pub struct Watcher {
     memory: Option<PathBuf>,
     /// Read at start, applied to the first reading of a headset that is on.
     remembered: Option<Memory>,
+    /// The file as last written.
+    written: Option<Snapshot>,
+    /// Since when the headset is seen off; stays through unknown readings.
+    off_since: Option<u64>,
+    /// Since when a card is waiting to be sent.
+    card: Option<u64>,
+    /// When headsetcontrol was last asked.
+    last_read: Option<u64>,
+    missed: u8,
 }
 
 impl Watcher {
     pub fn new(file: PathBuf) -> Self {
-        Watcher { file, told: Told::default(), memory: None, remembered: None }
+        Watcher {
+            file,
+            told: Told::default(),
+            memory: None,
+            remembered: None,
+            written: None,
+            off_since: None,
+            card: None,
+            last_read: None,
+            missed: 0,
+        }
     }
 
     /// Also remembers in `memory` what was said. A missing or damaged file is an empty memory.
@@ -191,8 +261,66 @@ impl Watcher {
         Watcher { memory: Some(memory), remembered, ..Self::new(file) }
     }
 
-    /// One round: writes the file, then sends the notice that is due. A notice that could not be
-    /// sent stays due.
+    /// One step of the service, every `STEP`. A full reading (`read`) is due every minute; in
+    /// between only an off headset is asked (`probe`), and it is read as soon as it answers.
+    pub fn step(
+        &mut self,
+        now: u64,
+        probe: &mut dyn FnMut() -> Probe,
+        read: &mut dyn FnMut() -> (HeadsetStatus, Option<Charge>),
+        send: &mut dyn FnMut(&Notice) -> Result<(), String>,
+    ) -> io::Result<()> {
+        // A clock that was turned back makes the reading due.
+        let due = self.last_read.is_none_or(|t| now.checked_sub(t).is_none_or(|d| d >= EVERY.as_secs()));
+        let hurry = !due
+            // A step takes longer than `STEP`, so a waiting card is read for until it goes.
+            && (self.card.is_some_and(|t| now.saturating_sub(t) <= CARD_LIMIT)
+                || self.off_since.is_some()
+                    && match probe() {
+                        Probe::On => self.missed < MAX_MISSED,
+                        Probe::Off => {
+                            self.missed = 0;
+                            false
+                        }
+                        Probe::Unknown | Probe::Busy => false,
+                    });
+        if !due && !hurry {
+            return Ok(());
+        }
+        self.last_read = Some(now);
+        let (status, charge) = read();
+        if hurry && reading(&status).is_some_and(|r| r.state != State::On) {
+            self.missed = self.missed.saturating_add(1);
+        }
+        self.tick(&status, charge, now, send)
+    }
+
+    /// What one reading says about the card: the one to send now, if any.
+    fn card(&mut self, r: Reading, now: u64) -> Option<Notice> {
+        match r.state {
+            State::On => {
+                self.missed = 0;
+                if self.off_since.take().is_some_and(|t| now.saturating_sub(t) >= MIN_BREAK) {
+                    self.card = Some(now);
+                }
+            }
+            State::Off => {
+                self.off_since.get_or_insert(now);
+                self.card = None;
+            }
+            State::Unknown => {}
+        }
+        let waited = now.saturating_sub(self.card?);
+        if waited < PERCENT_WAIT && (r.state != State::On || r.percent.is_none()) {
+            return None;
+        }
+        self.card = None;
+        let shows = waited <= CARD_LIMIT && r.state == State::On && (r.percent.is_some() || r.charging);
+        shows.then_some(Notice::On { percent: r.percent, charging: r.charging })
+    }
+
+    /// One reading: writes the file, then sends what is due. A warning that could not be sent
+    /// stays due; a card does not, it would come too late.
     pub fn tick(
         &mut self,
         status: &HeadsetStatus,
@@ -208,7 +336,16 @@ impl Watcher {
             }
         }
         let before = self.told;
-        if let Some(n) = self.told.next(r) {
+        let card = self.card(r, now);
+        let mut notice = self.told.next(r);
+        if let Some(card) = card {
+            match send(&card) {
+                // The card already says the battery is low.
+                Ok(()) => notice = notice.filter(|n| !matches!(n, Notice::Low(_))),
+                Err(e) => eprintln!("Obavijest nije poslana: {e}"),
+            }
+        }
+        if let Some(n) = notice {
             if let Err(e) = send(&n) {
                 eprintln!("Obavijest nije poslana: {e}");
                 self.told = before;
@@ -223,9 +360,18 @@ impl Watcher {
         written
     }
 
-    fn write(&self, r: Reading, now: u64) -> io::Result<()> {
+    fn write(&mut self, r: Reading, now: u64) -> io::Result<()> {
         let s = Snapshot { version: 1, state: r.state, percent: r.percent, charging: r.charging, updated: now };
-        write_json(&self.file, &s)
+        // The bar follows the file: quick repeated readings leave an unchanged one alone.
+        let same = self.written.as_ref().is_some_and(|w| {
+            now.checked_sub(w.updated).is_some_and(|age| age < FRESH) && *w == Snapshot { updated: w.updated, ..s }
+        });
+        if same {
+            return Ok(());
+        }
+        write_json(&self.file, &s)?;
+        self.written = Some(s);
+        Ok(())
     }
 }
 
@@ -253,11 +399,31 @@ fn read_charge() -> Option<Charge> {
     g733::read_charge(&mut h).ok().flatten()
 }
 
+/// The command the card runs when clicked: by name when `lhub` is in PATH, otherwise this
+/// program's full path.
+pub fn exec_argv(path: Option<&OsStr>, exe: &Path) -> Vec<String> {
+    let runs = |p: PathBuf| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    let in_path = path.is_some_and(|path| std::env::split_paths(path).any(|d| runs(d.join("lhub"))));
+    let program = if in_path { "lhub".into() } else { exe.to_string_lossy().into_owned() };
+    vec![program, "--tab".into(), "slusalice".into()]
+}
+
+/// The hints by which the shell draws the card; other notices have none.
+fn hints(n: &Notice) -> HashMap<&'static str, zbus::zvariant::Value<'static>> {
+    let Notice::On { percent, charging } = *n else { return HashMap::new() };
+    let exe = std::env::current_exe().unwrap_or_else(|_| "lhub".into());
+    let argv = exec_argv(std::env::var_os("PATH").as_deref(), &exe);
+    HashMap::from([
+        ("x-lhub-headset", serde_json::json!({ "percent": percent, "charging": charging }).to_string().into()),
+        ("transient", true.into()),
+        ("omarchy-exec-argv", serde_json::json!(argv).to_string().into()),
+    ])
+}
+
 pub fn notify(n: &Notice) -> Result<(), String> {
     let bus = zbus::blocking::connection::Builder::session()
         .and_then(|b| b.method_timeout(NOTIFY_WAIT).build())
         .map_err(|e| e.to_string())?;
-    let hints: HashMap<&str, zbus::zvariant::Value> = HashMap::new();
     let no_actions: &[&str] = &[];
     // name, replaces id, icon, title, body, actions, hints, timeout (-1 = the daemon's default)
     bus.call_method(
@@ -265,7 +431,7 @@ pub fn notify(n: &Notice) -> Result<(), String> {
         "/org/freedesktop/Notifications",
         Some("org.freedesktop.Notifications"),
         "Notify",
-        &("LHub", 0u32, "io.github.damirleko.LHub", n.title(), n.body(), no_actions, hints, -1i32),
+        &(APP, 0u32, ICON, n.title(), n.body(), no_actions, hints(n), -1i32),
     )
     .map_err(|e| e.to_string())?;
     Ok(())
@@ -289,14 +455,17 @@ pub fn run() -> Result<(), String> {
         None => Watcher::new(file),
     };
     let runner = SystemRunner::default();
-    loop {
+    let mut read = || {
         let status = headset::read_headset(&runner);
         // Asked only while headsetcontrol sees the headset on.
         let charge = if reading(&status).is_some_and(|r| r.state == State::On) { read_charge() } else { None };
+        (status, charge)
+    };
+    loop {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        if let Err(e) = watcher.tick(&status, charge, now, &mut notify) {
+        if let Err(e) = watcher.step(now, &mut probe, &mut read, &mut notify) {
             eprintln!("Datoteka za traku nije zapisana: {e}");
         }
-        std::thread::sleep(EVERY);
+        std::thread::sleep(STEP);
     }
 }
