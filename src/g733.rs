@@ -304,9 +304,17 @@ fn read_err(e: HidppError) -> ReadError {
 pub fn open_real() -> Result<Hidpp<crate::hidpp::Hidraw>, ReadError> {
     let nodes = crate::hidpp::find_hidraw(VENDOR_ID, PRODUCT_ID);
     let mut last = ReadError::NotConnected;
+    if nodes.is_empty() {
+        return Err(last);
+    }
+    // Held by the session, so the window and `lhub --pozadina` never talk at the same time.
+    let lock = crate::headset::lock_headset().map_err(|e| ReadError::Other(e.to_string()))?;
     for n in nodes {
         match crate::hidpp::Hidraw::open(&n) {
-            Ok(h) => return Ok(Hidpp::new(h)),
+            Ok(mut h) => {
+                h.lock = lock;
+                return Ok(Hidpp::new(h));
+            }
             Err(e) => last = ReadError::Other(format!("{}: {e}", n.display())),
         }
     }

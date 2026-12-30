@@ -9,6 +9,8 @@
 //! Step 4f: a narrow bar with device icons on the left (on top below 1000 px), drawings of the
 //! devices, icons instead of most text; F5 reads the devices again.
 //!
+//! `--pozadina`: no window; watches the headset battery (see `lhub::watch`).
+//!
 //! `--screenshot <file.png>`: open the window, draw ~120 frames after the devices were read,
 //! save the window's picture as PNG and exit. `--tab mis|slusalice` picks the first tab,
 //! `--size 1337x1070` asks for a fixed window size (for screenshots at a known size).
@@ -74,6 +76,16 @@ fn main() -> glib::ExitCode {
                     mouse_card::set_demo_kind(&args.next().unwrap_or_default());
                 }
             }
+            // Background battery watch; returns before anything of GTK is started.
+            "--pozadina" => {
+                return match lhub::watch::run() {
+                    Ok(()) => glib::ExitCode::SUCCESS,
+                    Err(e) => {
+                        eprintln!("{e}");
+                        glib::ExitCode::FAILURE
+                    }
+                };
+            }
             "--screenshot" => match args.next() {
                 Some(p) => screenshot = Some(PathBuf::from(p)),
                 None => {
@@ -82,7 +94,7 @@ fn main() -> glib::ExitCode {
                 }
             },
             "--help" | "-h" => {
-                println!("lhub [--screenshot <datoteka.png>] [--tab mis|slusalice] [--size ŠIRINAxVISINA] [--demo-mis] [--demo-potvrda [boje|mijesano|dva|vrati]]");
+                println!("lhub [--pozadina] [--screenshot <datoteka.png>] [--tab mis|slusalice] [--size ŠIRINAxVISINA] [--demo-mis] [--demo-potvrda [boje|mijesano|dva|vrati]]");
                 return glib::ExitCode::SUCCESS;
             }
             other => eprintln!("Nepoznata opcija: {other}"),
