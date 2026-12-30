@@ -2,12 +2,14 @@
 //! reads and sends battery notifications. It only ever reads from the device. The percentage comes
 //! from headsetcontrol, the charge state from the headset itself (`g733::read_charge`). While the
 //! headset is off it is asked every few seconds, so that switching it on shows a card at once.
+//! Beside that the microphone button is followed (`mic_button`), with a card for every press.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -15,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::g733::{self, Charge, ReadError};
 use crate::headset::{self, Battery, HeadsetStatus, SystemRunner};
 use crate::hidpp::{HidTransport, Hidpp};
+use crate::mic_button::{self, MicButton};
 
 pub const FILE: &str = "slusalice.json";
 const EVERY: Duration = Duration::from_secs(60);
@@ -38,6 +41,8 @@ const CRITICAL: u8 = 5;
 const REARM_ABOVE: u8 = 20;
 const NOTIFY_WAIT: Duration = Duration::from_secs(5);
 const MEMORY_FILE: &str = "obavijesti.json";
+/// In the runtime directory: it survives a restart of the service, not of the computer.
+const MIC_FILE: &str = "mikrofon.json";
 /// An older memory, or one from further in the future than this allows, is not believed: a repeated
 /// warning is better than a missing one.
 const MEMORY_MAX_AGE: u64 = 12 * 60 * 60;
@@ -124,6 +129,8 @@ pub enum Notice {
     Full,
     /// The headset was switched on: a card on screen, not a message to keep.
     On { percent: Option<u8>, charging: bool },
+    /// The microphone button was pressed: a card too.
+    Mic { muted: bool },
 }
 
 impl Notice {
@@ -133,6 +140,8 @@ impl Notice {
             Notice::Full => "Slušalice su pune".into(),
             Notice::On { percent: Some(p), .. } => format!("G733: {p} %"),
             Notice::On { percent: None, .. } => "G733: puni se".into(),
+            Notice::Mic { muted: true } => "Mikrofon ugašen".into(),
+            Notice::Mic { muted: false } => "Mikrofon uključen".into(),
         }
     }
 
@@ -140,7 +149,7 @@ impl Notice {
         match self {
             Notice::Low(_) => "Priključi punjač",
             Notice::Full => "Možeš isključiti punjač",
-            Notice::On { .. } => "",
+            Notice::On { .. } | Notice::Mic { .. } => "",
         }
     }
 }
@@ -238,6 +247,8 @@ pub struct Watcher {
     /// When headsetcontrol was last asked.
     last_read: Option<u64>,
     missed: u8,
+    /// Told when the readings see the headset go off and come back.
+    mic: Option<Arc<Mutex<MicButton>>>,
 }
 
 impl Watcher {
@@ -252,6 +263,7 @@ impl Watcher {
             card: None,
             last_read: None,
             missed: 0,
+            mic: None,
         }
     }
 
@@ -259,6 +271,11 @@ impl Watcher {
     pub fn with_memory(file: PathBuf, memory: PathBuf) -> Self {
         let remembered = std::fs::read_to_string(&memory).ok().and_then(|t| serde_json::from_str(&t).ok());
         Watcher { memory: Some(memory), remembered, ..Self::new(file) }
+    }
+
+    pub fn following(mut self, mic: Arc<Mutex<MicButton>>) -> Self {
+        self.mic = Some(mic);
+        self
     }
 
     /// One step of the service, every `STEP`. A full reading (`read`) is due every minute; in
@@ -300,12 +317,26 @@ impl Watcher {
         match r.state {
             State::On => {
                 self.missed = 0;
-                if self.off_since.take().is_some_and(|t| now.saturating_sub(t) >= MIN_BREAK) {
+                let off_for = self.off_since.take().map(|t| now.saturating_sub(t));
+                let switched_on = off_for.is_some_and(|d| d >= MIN_BREAK);
+                if switched_on {
                     self.card = Some(now);
+                }
+                if let Some(mic) = &self.mic {
+                    let mut mic = mic_button::lock(mic);
+                    if off_for.is_some() {
+                        mic.headset_back(switched_on);
+                    }
+                    mic.on_charger(r.charging);
                 }
             }
             State::Off => {
-                self.off_since.get_or_insert(now);
+                if self.off_since.is_none() {
+                    self.off_since = Some(now);
+                    if let Some(mic) = &self.mic {
+                        mic_button::lock(mic).headset_off();
+                    }
+                }
                 self.card = None;
             }
             State::Unknown => {}
@@ -376,7 +407,7 @@ impl Watcher {
 }
 
 /// Through a temporary file and a rename, so a reader never sees half a file.
-fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
+pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -410,11 +441,17 @@ pub fn exec_argv(path: Option<&OsStr>, exe: &Path) -> Vec<String> {
 
 /// The hints by which the shell draws the card; other notices have none.
 fn hints(n: &Notice) -> HashMap<&'static str, zbus::zvariant::Value<'static>> {
-    let Notice::On { percent, charging } = *n else { return HashMap::new() };
+    let (key, value) = match *n {
+        Notice::On { percent, charging } => {
+            ("x-lhub-headset", serde_json::json!({ "percent": percent, "charging": charging }))
+        }
+        Notice::Mic { muted } => ("x-lhub-mic", serde_json::json!({ "muted": muted })),
+        Notice::Low(_) | Notice::Full => return HashMap::new(),
+    };
     let exe = std::env::current_exe().unwrap_or_else(|_| "lhub".into());
     let argv = exec_argv(std::env::var_os("PATH").as_deref(), &exe);
     HashMap::from([
-        ("x-lhub-headset", serde_json::json!({ "percent": percent, "charging": charging }).to_string().into()),
+        (key, value.to_string().into()),
         ("transient", true.into()),
         ("omarchy-exec-argv", serde_json::json!(argv).to_string().into()),
     ])
@@ -450,10 +487,22 @@ pub fn run() -> Result<(), String> {
         Err(e) => return Err(format!("Zaključavanje nije uspjelo: {e}")),
     };
     let file = dir.join(FILE);
+    let mic = Arc::new(Mutex::new(MicButton::new(dir.join(MIC_FILE))));
+    let button = mic.clone();
+    // A thread of its own: a press is heard also while the battery is being read.
+    std::thread::spawn(move || {
+        mic_button::follow(&button, STEP, &mut mic_button::open_real, &mut |muted| {
+            // A card that cannot be sent now is dropped.
+            if let Err(e) = notify(&Notice::Mic { muted }) {
+                eprintln!("Obavijest nije poslana: {e}");
+            }
+        })
+    });
     let mut watcher = match memory_path() {
         Some(memory) => Watcher::with_memory(file, memory),
         None => Watcher::new(file),
-    };
+    }
+    .following(mic);
     let runner = SystemRunner::default();
     let mut read = || {
         let status = headset::read_headset(&runner);
