@@ -137,6 +137,42 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
     }
     let pi = p.index;
     let model = Rc::new(RefCell::new(DpiModel::default()));
+    let area = build_scale(ui, pi, &model);
+    row.append(&area);
+
+    // The open level.
+    let lrow = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    lrow.set_widget_name("level-row");
+    lrow.set_margin_start(if ui.wide.get() { 40 } else { 0 });
+    let spin = value_field(ui, p);
+    lrow.append(&spin);
+    let act = active_button(ui, pi);
+    lrow.append(&act);
+    let def = default_button(ui, pi);
+    lrow.append(&def);
+    let off = off_button(ui, pi);
+    lrow.append(&off);
+    let unlock_b = unlock_button(ui, pi);
+    if ui.wide.get() {
+        lrow.append(&unlock_b);
+    }
+    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    lrow.append(&spacer);
+    lrow.append(&now_warn);
+    let plus = add_button(ui, pi);
+    lrow.append(&plus);
+    card.append(&lrow);
+    if !ui.wide.get() {
+        // Narrow: under the level's controls, so the row still fits.
+        unlock_b.set_halign(gtk::Align::Start);
+        card.append(&unlock_b);
+    }
+    (card, Some(DpiCtl { area, model, now, now_warn, spin, act, def, off, unlock: unlock_b, plus }))
+}
+
+/// The scale: a click on a dot opens its level, dragging and the arrows change it.
+fn build_scale(ui: &Rc<Ui>, pi: u32, model: &Rc<RefCell<DpiModel>>) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::new();
     area.set_content_height(DPI_H);
     area.set_hexpand(true);
@@ -145,70 +181,80 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
     area.add_css_class("dpiscale");
     view::key(&area, "dpi-scale");
     let star = svg::Svg::new(&svg::icon_source("star").replace("currentColor", "#B4B4AE"));
-    let m2 = model.clone();
-    area.set_draw_func(move |a, cr, w, _| {
-        let m = m2.borrow();
-        let xs = dot_xs(&m, w as f64);
-        let (x0, x1) = (DPI_PAD, w as f64 - DPI_PAD);
-        let ty = DPI_TRACK_Y;
-        cr.set_line_cap(cairo::LineCap::Round);
-        cr.set_line_width(6.0);
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.14);
+    let m = model.clone();
+    area.set_draw_func(move |a, cr, w, _| draw_scale(cr, &m.borrow(), w as f64, a.has_focus(), star.as_ref()));
+    drag_dots(ui, pi, &area, model);
+    scale_keys(ui, pi, &area);
+    let a2 = area.clone();
+    area.connect_has_focus_notify(move |_| a2.queue_draw());
+    area
+}
+
+fn draw_scale(cr: &cairo::Context, m: &DpiModel, w: f64, focus: bool, star: Option<&svg::Svg>) {
+    let xs = dot_xs(m, w);
+    let (x0, x1) = (DPI_PAD, w - DPI_PAD);
+    let ty = DPI_TRACK_Y;
+    cr.set_line_cap(cairo::LineCap::Round);
+    cr.set_line_width(6.0);
+    cr.set_source_rgba(1.0, 1.0, 1.0, 0.14);
+    cr.move_to(x0, ty);
+    cr.line_to(x1, ty);
+    let _ = cr.stroke();
+    // Blue up to the level the mouse uses (as in the picture).
+    if let Some(i) = m.live.and_then(|l| m.dots.iter().position(|d| d.0 == l)) {
+        cr.set_source_rgb(BLUE.0, BLUE.1, BLUE.2);
         cr.move_to(x0, ty);
-        cr.line_to(x1, ty);
+        cr.line_to(xs[i], ty);
         let _ = cr.stroke();
-        // Blue up to the level the mouse uses (as in the picture).
-        if let Some(i) = m.live.and_then(|l| m.dots.iter().position(|d| d.0 == l)) {
-            cr.set_source_rgb(BLUE.0, BLUE.1, BLUE.2);
-            cr.move_to(x0, ty);
-            cr.line_to(xs[i], ty);
-            let _ = cr.stroke();
-        }
-        let focus = a.has_focus();
-        for (i, (idx, dpi, def)) in m.dots.iter().enumerate() {
-            let x = xs[i];
-            let live = m.live == Some(*idx);
-            let open = m.open == Some(*idx);
-            let r = if live { 14.0 } else { 10.0 };
-            if live {
-                cr.arc(x, ty, r + 5.0, 0.0, 2.0 * PI);
-                cr.set_source_rgba(BLUE.0, BLUE.1, BLUE.2, 0.22);
-                let _ = cr.fill();
-            }
-            let special = m.special.contains(idx);
-            cr.arc(x, ty, r, 0.0, 2.0 * PI);
-            let c = if live { BLUE } else if special { AMBER } else { WHITE };
-            cr.set_source_rgb(c.0, c.1, c.2);
-            let _ = cr.fill();
-            if special {
-                // A special value: amber dashed ring (and amber number). Closer around the big
-                // dot of the level in use, so it stays clear of its number.
-                cr.arc(x, ty, r + if live { 6.5 } else { 8.5 }, 0.0, 2.0 * PI);
-                cr.set_source_rgb(AMBER.0, AMBER.1, AMBER.2);
-                cr.set_line_width(1.5);
-                cr.set_dash(&[3.0, 3.0], 0.0);
-                let _ = cr.stroke();
-                cr.set_dash(&[], 0.0);
-            }
-            if open {
-                // White ring = the level open below (blue while the scale has the focus).
-                cr.arc(x, ty, r + 4.0, 0.0, 2.0 * PI);
-                let c = if focus { BLUE } else { WHITE };
-                cr.set_source_rgb(c.0, c.1, c.2);
-                cr.set_line_width(2.5);
-                let _ = cr.stroke();
-            }
-            let (size, col) = if live { (22.0, BLUE) } else if special { (15.0, AMBER) } else { (15.0, WHITE) };
-            // The big number of the level in use sits higher, above its ring.
-            centred_text(cr, &dpi.to_string(), x, if live { ty - 26.0 } else { ty - 22.0 }, size, col);
-            if *def {
-                if let Some(s) = &star {
-                    s.render(cr, x - 7.0, ty + 17.0, 14.0, 14.0);
-                }
-            }
-        }
-    });
-    // Press on a dot opens it; dragging moves it over the values the mouse offers.
+    }
+    for (dot, x) in m.dots.iter().zip(xs) {
+        draw_dot(cr, m, *dot, x, focus, star);
+    }
+}
+
+fn draw_dot(cr: &cairo::Context, m: &DpiModel, (idx, dpi, def): (u32, u32, bool), x: f64, focus: bool, star: Option<&svg::Svg>) {
+    let ty = DPI_TRACK_Y;
+    let live = m.live == Some(idx);
+    let open = m.open == Some(idx);
+    let r = if live { 14.0 } else { 10.0 };
+    if live {
+        cr.arc(x, ty, r + 5.0, 0.0, 2.0 * PI);
+        cr.set_source_rgba(BLUE.0, BLUE.1, BLUE.2, 0.22);
+        let _ = cr.fill();
+    }
+    let special = m.special.contains(&idx);
+    cr.arc(x, ty, r, 0.0, 2.0 * PI);
+    let c = if live { BLUE } else if special { AMBER } else { WHITE };
+    cr.set_source_rgb(c.0, c.1, c.2);
+    let _ = cr.fill();
+    if special {
+        // A special value: amber dashed ring (and amber number). Closer around the big
+        // dot of the level in use, so it stays clear of its number.
+        cr.arc(x, ty, r + if live { 6.5 } else { 8.5 }, 0.0, 2.0 * PI);
+        cr.set_source_rgb(AMBER.0, AMBER.1, AMBER.2);
+        cr.set_line_width(1.5);
+        cr.set_dash(&[3.0, 3.0], 0.0);
+        let _ = cr.stroke();
+        cr.set_dash(&[], 0.0);
+    }
+    if open {
+        // White ring = the level open below (blue while the scale has the focus).
+        cr.arc(x, ty, r + 4.0, 0.0, 2.0 * PI);
+        let c = if focus { BLUE } else { WHITE };
+        cr.set_source_rgb(c.0, c.1, c.2);
+        cr.set_line_width(2.5);
+        let _ = cr.stroke();
+    }
+    let (size, col) = if live { (22.0, BLUE) } else if special { (15.0, AMBER) } else { (15.0, WHITE) };
+    // The big number of the level in use sits higher, above its ring.
+    centred_text(cr, &dpi.to_string(), x, if live { ty - 26.0 } else { ty - 22.0 }, size, col);
+    if let (true, Some(s)) = (def, star) {
+        s.render(cr, x - 7.0, ty + 17.0, 14.0, 14.0);
+    }
+}
+
+/// Press on a dot opens it; dragging moves it over the values the mouse offers.
+fn drag_dots(ui: &Rc<Ui>, pi: u32, area: &gtk::DrawingArea, model: &Rc<RefCell<DpiModel>>) {
     let drag = gtk::GestureDrag::new();
     let start: Rc<Cell<Option<(u32, f64)>>> = Rc::default();
     let (u, m2, s2, aw) = (ui.clone(), model.clone(), start.clone(), area.downgrade());
@@ -245,6 +291,10 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
         }
     });
     area.add_controller(drag);
+}
+
+/// Left and right change the open level, up and down open another one.
+fn scale_keys(ui: &Rc<Ui>, pi: u32, area: &gtk::DrawingArea) {
     let keys_ctl = gtk::EventControllerKey::new();
     let u = ui.clone();
     keys_ctl.connect_key_pressed(move |_, key, _, _| {
@@ -269,14 +319,11 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
         glib::Propagation::Proceed
     });
     area.add_controller(keys_ctl);
-    let a2 = area.clone();
-    area.connect_has_focus_notify(move |_| a2.queue_draw());
-    row.append(&area);
+}
 
-    // The open level.
-    let lrow = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    lrow.set_widget_name("level-row");
-    lrow.set_margin_start(if ui.wide.get() { 40 } else { 0 });
+/// The open level's exact value.
+fn value_field(ui: &Rc<Ui>, p: &Profile) -> gtk::SpinButton {
+    let pi = p.index;
     let (min, max) = {
         let all: Vec<u32> = p.resolutions.iter().flat_map(|r| r.supported.iter().copied()).collect();
         (all.iter().copied().min().unwrap_or(100), all.iter().copied().max().unwrap_or(25600))
@@ -310,7 +357,11 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
         };
         set_level_dpi(&u, pi, open, target);
     });
-    lrow.append(&spin);
+    spin
+}
+
+/// "aktivna": switches the mouse to the open level at once.
+fn active_button(ui: &Rc<Ui>, pi: u32) -> gtk::Button {
     let act = svg::icon_button("gauge", 20, "Postavi kao aktivnu");
     view::key(&act, "set-active");
     let u = ui.clone();
@@ -321,7 +372,10 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
             switch_job(&u, move |m| onboard::switch_level(m, pi, ri));
         }
     });
-    lrow.append(&act);
+    act
+}
+
+fn default_button(ui: &Rc<Ui>, pi: u32) -> gtk::Button {
     let def = svg::icon_button("star", 20, "Postavi kao zadanu");
     view::key(&def, "lvl-def");
     let u = ui.clone();
@@ -334,7 +388,10 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
         });
         refresh(&u);
     });
-    lrow.append(&def);
+    def
+}
+
+fn off_button(ui: &Rc<Ui>, pi: u32) -> gtk::Button {
     let off = svg::icon_button("off", 20, "Isključi razinu");
     view::key(&off, "lvl-off");
     let u = ui.clone();
@@ -354,7 +411,10 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
         }
         refresh(&u);
     });
-    lrow.append(&off);
+    off
+}
+
+fn unlock_button(ui: &Rc<Ui>, pi: u32) -> gtk::Button {
     let unlock_b = gtk::Button::new();
     let ub = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     ub.append(&svg::icon("lokot", 18));
@@ -370,13 +430,11 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
             unlock(&u, pi, ri);
         }
     });
-    if ui.wide.get() {
-        lrow.append(&unlock_b);
-    }
-    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    spacer.set_hexpand(true);
-    lrow.append(&spacer);
-    lrow.append(&now_warn);
+    unlock_b
+}
+
+/// "+": switches on the first level that is off, at 800 DPI.
+fn add_button(ui: &Rc<Ui>, pi: u32) -> gtk::Button {
     let plus = svg::icon_button("plus", 20, "Dodaj razinu (800 DPI)");
     view::key(&plus, "lvl-add");
     let u = ui.clone();
@@ -400,14 +458,7 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
         u.open_level.set(Some(r.index));
         refresh(&u);
     });
-    lrow.append(&plus);
-    card.append(&lrow);
-    if !ui.wide.get() {
-        // Narrow: under the level's controls, so the row still fits.
-        unlock_b.set_halign(gtk::Align::Start);
-        card.append(&unlock_b);
-    }
-    (card, Some(DpiCtl { area, model, now, now_warn, spin, act, def, off, unlock: unlock_b, plus }))
+    plus
 }
 
 fn set_level_dpi(ui: &Rc<Ui>, pi: u32, ri: u32, v: u32) {
