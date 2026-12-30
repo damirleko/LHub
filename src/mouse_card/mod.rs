@@ -255,13 +255,9 @@ fn with_edit(ui: &Rc<Ui>, f: impl FnOnce(&mut Mouse)) {
     update_actions(ui);
 }
 
-fn profile_mut(m: &mut Mouse, index: u32) -> Option<&mut Profile> {
-    m.profiles.iter_mut().find(|p| p.index == index)
-}
-
 fn shown(ui: &Ui) -> Option<Profile> {
     let pi = CTL.with(|c| c.borrow().as_ref().map(|c| c.profile))?;
-    ui.edited.borrow().as_ref()?.profiles.iter().find(|p| p.index == pi).cloned()
+    ui.edited.borrow().as_ref()?.profile(pi).cloned()
 }
 
 fn centred_text(cr: &cairo::Context, text: &str, x: f64, baseline: f64, size: f64, c: (f64, f64, f64)) {
@@ -303,7 +299,7 @@ fn render_cards(ui: &Rc<Ui>) {
         return;
     };
     let shown = ui.shown_profile.get().or(ui.live.borrow().live().map(|l| l.profile)).unwrap_or(0);
-    let Some(p) = m.profiles.iter().find(|p| p.index == shown).cloned() else {
+    let Some(p) = m.profile(shown).cloned() else {
         v.show_problem(true);
         v.problem.body.append(&text_label("Miš nije vratio nijedan profil.", &["warn"]));
         update_banner(ui);
@@ -470,7 +466,7 @@ fn rate_widget(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<(gtk::DropDown, Ve
                 }
                 let Some(hz) = vals.get(d.selected() as usize).copied() else { return };
                 with_edit(&u, |m| {
-                    if let Some(p) = profile_mut(m, pi) {
+                    if let Some(p) = m.profile_mut(pi) {
                         p.report_rate = Some(hz);
                     }
                 });
@@ -507,7 +503,7 @@ pub fn refresh(ui: &Rc<Ui>) {
     CTL.with(|d| {
         let d = d.borrow();
         let Some(c) = d.as_ref() else { return };
-        let Some(p) = m.profiles.iter().find(|p| p.index == c.profile) else { return };
+        let Some(p) = m.profile(c.profile) else { return };
         SYNCING.with(|s| s.set(true));
         fill(ui, c, &base, &m, p, &live);
         SYNCING.with(|s| s.set(false));
@@ -554,7 +550,7 @@ fn fill(ui: &Rc<Ui>, c: &Ctl, base: &Mouse, m: &Mouse, p: &Profile, live: &LiveS
 
     // Tiles: icon of the action, or short text.
     for t in &c.tiles {
-        let Some(b) = p.buttons.iter().find(|x| x.index == t.button) else { continue };
+        let Some(b) = p.button(t.button) else { continue };
         match art::action_icon(&b.mapping) {
             Some(n) => {
                 if *t.icon_name.borrow() != n {
@@ -613,8 +609,7 @@ fn update_banner(ui: &Rc<Ui>) {
         v.slot.set_visible(false);
         return;
     };
-    let profile = |i: u32| m.profiles.iter().find(|p| p.index == i);
-    let looks = |i: u32| profile(i).map(art::profile_looks).unwrap_or_else(|| vec![Look::Off]);
+    let looks = |i: u32| m.profile(i).map(art::profile_looks).unwrap_or_else(|| vec![Look::Off]);
     let used = ui.live.borrow().live().map(|l| l.profile);
     let other = used.is_some_and(|u| u != edit_p);
     match used {
@@ -627,7 +622,7 @@ fn update_banner(ui: &Rc<Ui>) {
     v.switch.set_visible(other);
     view::set_badge(&v.switch_badge, &looks(edit_p), Some(edit_p));
     set_tip(&v.switch, &labels::switch_profile_button(edit_p));
-    v.switch.set_sensitive(!ui.busy.get() && !profile(edit_p).is_some_and(|p| p.disabled));
+    v.switch.set_sensitive(!ui.busy.get() && !m.profile(edit_p).is_some_and(|p| p.disabled));
     v.slot.set_visible(true);
 }
 

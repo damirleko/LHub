@@ -123,7 +123,7 @@ pub const MOUSE_DASHES_LED: u32 = 1;
 
 /// The mouse drawing in the colours of `p`.
 pub fn mouse_svg(p: Option<&Profile>) -> String {
-    let look = |i: u32| p.and_then(|p| p.leds.iter().find(|l| l.index == i)).map(led_look).unwrap_or(Look::Off);
+    let look = |i: u32| p.and_then(|p| p.led(i)).map(led_look).unwrap_or(Look::Off);
     let s = recolor(MOUSE_SVG, "zona-logo", "fill", look(MOUSE_LOGO_LED));
     recolor(&s, "zona-crtice", "fill", look(MOUSE_DASHES_LED))
 }

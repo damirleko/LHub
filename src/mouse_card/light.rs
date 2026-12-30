@@ -16,7 +16,7 @@ use crate::svg::{self, set_tip};
 use crate::view::{self, fill_looks, set_class, text_label, WHITE};
 use crate::Ui;
 
-use super::{profile_mut, refresh, shown, syncing, with_edit};
+use super::{refresh, shown, syncing, with_edit};
 
 thread_local! {
     /// The lighting zone picked with its circle, and whether its colour/brightness are open.
@@ -76,17 +76,15 @@ pub(super) fn build_light(ui: &Rc<Ui>, p: &Profile, wide: bool) -> (gtk::Box, Op
         b.connect_clicked(move |b| {
             if LED.with(|l| l.get()) == li {
                 // The picked zone again: straight to the colour picker (when its effect has a colour).
-                let led = shown(&u).and_then(|p| p.leds.into_iter().find(|x| x.index == li));
+                let led = shown(&u).and_then(|p| p.led(li).cloned());
                 match led {
                     Some(l) if edit::led_shows_color(l.mode) => {
                         let u2 = u.clone();
                         let title = format!("Boja: {}", labels::g502_led_name(li));
                         view::pick_color(b, &title, l.color, move |rgb| {
                             with_edit(&u2, |m| {
-                                if let Some(p) = profile_mut(m, pi) {
-                                    if let Some(x) = p.leds.iter_mut().find(|x| x.index == li) {
-                                        x.color = rgb;
-                                    }
+                                if let Some(x) = m.profile_mut(pi).and_then(|p| p.led_mut(li)) {
+                                    x.color = rgb;
                                 }
                             });
                             refresh(&u2);
@@ -117,10 +115,8 @@ pub(super) fn build_light(ui: &Rc<Ui>, p: &Profile, wide: bool) -> (gtk::Box, Op
         b.connect_clicked(move |_| {
             let li = LED.with(|l| l.get());
             with_edit(&u, |m| {
-                if let Some(p) = profile_mut(m, pi) {
-                    if let Some(x) = p.leds.iter_mut().find(|x| x.index == li) {
-                        edit::set_led_mode(x, mode);
-                    }
+                if let Some(x) = m.profile_mut(pi).and_then(|p| p.led_mut(li)) {
+                    edit::set_led_mode(x, mode);
                 }
             });
             refresh(&u);
@@ -149,10 +145,8 @@ pub(super) fn build_light(ui: &Rc<Ui>, p: &Profile, wide: bool) -> (gtk::Box, Op
         let v = s.value().round().clamp(0.0, 255.0) as u32;
         let li = LED.with(|l| l.get());
         with_edit(&u, |m| {
-            if let Some(p) = profile_mut(m, pi) {
-                if let Some(x) = p.leds.iter_mut().find(|x| x.index == li) {
-                    x.brightness = v;
-                }
+            if let Some(x) = m.profile_mut(pi).and_then(|p| p.led_mut(li)) {
+                x.brightness = v;
             }
         });
     });
@@ -178,12 +172,12 @@ pub(super) fn fill_light(c: &LightCtl, p: &Profile, busy: bool) {
     *c.looks.borrow_mut() = p.leds.iter().map(|l| (l.index, art::led_look(l), l.index == li)).collect();
     for (i, b, d) in &c.zones {
         d.queue_draw();
-        if let Some(l) = p.leds.iter().find(|l| l.index == *i) {
+        if let Some(l) = p.led(*i) {
             set_tip(b, &format!("{}: {}", labels::g502_led_name(*i), labels::led_mode_text(l.mode)));
         }
         b.set_sensitive(!busy);
     }
-    let Some(led) = p.leds.iter().find(|l| l.index == li) else { return };
+    let Some(led) = p.led(li) else { return };
     for (mode, b) in &c.effects {
         set_class(b, "on", led.mode == *mode);
         let usable = led.modes.is_empty() || led.modes.contains(&mode.code());

@@ -93,7 +93,7 @@ pub(super) fn take_status(ui: &Rc<Ui>, status: MouseStatus, render: bool, error:
                 *ui.base.borrow_mut() = Some(m.clone());
                 relock_all();
             }
-            let keep = ui.shown_profile.get().filter(|i| m.profiles.iter().any(|p| p.index == *i));
+            let keep = ui.shown_profile.get().filter(|i| m.profile(*i).is_some());
             if keep.is_none() {
                 ui.open_level.set(None);
             }

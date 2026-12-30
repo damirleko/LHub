@@ -99,6 +99,15 @@ impl Mouse {
     pub fn active_profile(&self) -> Option<&Profile> {
         self.profiles.iter().find(|p| p.active)
     }
+
+    /// The profile with this index (its number, not its place in the list).
+    pub fn profile(&self, index: u32) -> Option<&Profile> {
+        self.profiles.iter().find(|p| p.index == index)
+    }
+
+    pub fn profile_mut(&mut self, index: u32) -> Option<&mut Profile> {
+        self.profiles.iter_mut().find(|p| p.index == index)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -115,6 +124,33 @@ pub struct Profile {
     pub resolutions: Vec<Resolution>,
     pub buttons: Vec<Button>,
     pub leds: Vec<Led>,
+}
+
+/// A DPI level, a button or a light by its index.
+impl Profile {
+    pub fn level(&self, index: u32) -> Option<&Resolution> {
+        self.resolutions.iter().find(|x| x.index == index)
+    }
+
+    pub fn level_mut(&mut self, index: u32) -> Option<&mut Resolution> {
+        self.resolutions.iter_mut().find(|x| x.index == index)
+    }
+
+    pub fn button(&self, index: u32) -> Option<&Button> {
+        self.buttons.iter().find(|x| x.index == index)
+    }
+
+    pub fn button_mut(&mut self, index: u32) -> Option<&mut Button> {
+        self.buttons.iter_mut().find(|x| x.index == index)
+    }
+
+    pub fn led(&self, index: u32) -> Option<&Led> {
+        self.leds.iter().find(|x| x.index == index)
+    }
+
+    pub fn led_mut(&mut self, index: u32) -> Option<&mut Led> {
+        self.leds.iter_mut().find(|x| x.index == index)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

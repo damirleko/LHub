@@ -17,7 +17,7 @@ use crate::svg::{self, set_tip};
 use crate::view;
 use crate::Ui;
 
-use super::{profile_mut, refresh, with_edit};
+use super::{refresh, with_edit};
 #[cfg(test)]
 use super::CTL;
 
@@ -428,10 +428,8 @@ pub(super) fn button_grid(tiles: &[TileCtl]) -> gtk::FlowBox {
 }
 
 fn set_mapping(m: &mut Mouse, pi: u32, bi: u32, mapping: Mapping) {
-    if let Some(p) = profile_mut(m, pi) {
-        if let Some(x) = p.buttons.iter_mut().find(|x| x.index == bi) {
-            x.mapping = mapping;
-        }
+    if let Some(x) = m.profile_mut(pi).and_then(|p| p.button_mut(bi)) {
+        x.mapping = mapping;
     }
 }
 

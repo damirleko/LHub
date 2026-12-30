@@ -19,7 +19,7 @@ use crate::view::{self, set_class, text_label, BLUE, WHITE};
 use crate::Ui;
 
 use super::live::{switch_job, LiveState};
-use super::{centred_text, profile_mut, refresh, shown, syncing, with_edit, CTL};
+use super::{centred_text, refresh, shown, syncing, with_edit, CTL};
 
 /// DPI scale: room left and right of the track, smallest distance between two dots (so their
 /// numbers never overlap and each can be picked), height.
@@ -36,7 +36,7 @@ thread_local! {
 
 /// The level as read from the mouse (before any change in the app).
 fn read_level(ui: &Ui, pi: u32, ri: u32) -> Option<Resolution> {
-    ui.base.borrow().as_ref()?.profiles.iter().find(|p| p.index == pi)?.resolutions.iter().find(|r| r.index == ri).cloned()
+    ui.base.borrow().as_ref()?.profile(pi)?.level(ri).cloned()
 }
 
 /// A level whose value as read is not on libratbag's list stays locked (no drag, keys, typing
@@ -47,7 +47,7 @@ fn locked(ui: &Ui, pi: u32, ri: u32) -> bool {
         return false;
     }
     // Still the value read from the mouse (a level already changed is no longer locked).
-    let now = ui.edited.borrow().as_ref().and_then(|m| m.profiles.iter().find(|p| p.index == pi).and_then(|p| p.resolutions.iter().find(|x| x.index == ri)).cloned());
+    let now = ui.edited.borrow().as_ref().and_then(|m| m.profile(pi)?.level(ri).cloned());
     now.is_none_or(|n| !n.disabled && n.dpi == r.dpi)
 }
 
@@ -294,7 +294,7 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
             return;
         }
         let Some(open) = u.open_level.get() else { return };
-        let Some(r) = shown(&u).and_then(|p| p.resolutions.into_iter().find(|r| r.index == open)) else { return };
+        let Some(r) = shown(&u).and_then(|p| p.level(open).cloned()) else { return };
         let cur = levels::value(&r);
         if locked(&u, pi, open) {
             s.set_value(cur as f64);
@@ -316,7 +316,7 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
     let u = ui.clone();
     act.connect_clicked(move |_| {
         let Some(ri) = u.open_level.get() else { return };
-        let active = shown(&u).and_then(|p| p.resolutions.iter().find(|r| r.index == ri).map(|r| r.active)).unwrap_or(true);
+        let active = shown(&u).and_then(|p| p.level(ri).map(|r| r.active)).unwrap_or(true);
         if !active {
             switch_job(&u, move |m| onboard::switch_level(m, pi, ri));
         }
@@ -328,7 +328,7 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
     def.connect_clicked(move |_| {
         let Some(ri) = u.open_level.get() else { return };
         with_edit(&u, |m| {
-            if let Some(p) = profile_mut(m, pi) {
+            if let Some(p) = m.profile_mut(pi) {
                 let _ = levels::make_default(p, ri);
             }
         });
@@ -345,7 +345,7 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
         }
         let mut done = false;
         with_edit(&u, |m| {
-            if let Some(p) = profile_mut(m, pi) {
+            if let Some(p) = m.profile_mut(pi) {
                 done = levels::set_enabled(p, ri, false).is_ok();
             }
         });
@@ -389,9 +389,9 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
             r.supported.iter().copied().min_by_key(|x| x.abs_diff(levels::ENABLED_START_DPI)).unwrap_or(levels::ENABLED_START_DPI)
         };
         with_edit(&u, |m| {
-            if let Some(p) = profile_mut(m, pi) {
+            if let Some(p) = m.profile_mut(pi) {
                 if levels::set_enabled(p, r.index, true).is_ok() {
-                    if let Some(x) = p.resolutions.iter_mut().find(|x| x.index == r.index) {
+                    if let Some(x) = p.level_mut(r.index) {
                         x.dpi = Dpi::Single(start);
                     }
                 }
@@ -412,10 +412,8 @@ pub(super) fn build_dpi(ui: &Rc<Ui>, p: &Profile) -> (gtk::Box, Option<DpiCtl>) 
 
 fn set_level_dpi(ui: &Rc<Ui>, pi: u32, ri: u32, v: u32) {
     with_edit(ui, |m| {
-        if let Some(p) = profile_mut(m, pi) {
-            if let Some(x) = p.resolutions.iter_mut().find(|x| x.index == ri) {
-                x.dpi = Dpi::Single(v);
-            }
+        if let Some(x) = m.profile_mut(pi).and_then(|p| p.level_mut(ri)) {
+            x.dpi = Dpi::Single(v);
         }
     });
     refresh(ui);
@@ -424,7 +422,7 @@ fn set_level_dpi(ui: &Rc<Ui>, pi: u32, ri: u32, v: u32) {
 /// Dragging a dot to pixel `x` of a scale `w` wide: the closest value the mouse offers.
 fn drag_level_to(ui: &Rc<Ui>, pi: u32, ri: u32, x: f64, w: f64) {
     let Some(p) = shown(ui) else { return };
-    let Some(r) = p.resolutions.iter().find(|r| r.index == ri) else { return };
+    let Some(r) = p.level(ri) else { return };
     if locked(ui, pi, ri) {
         return;
     }
@@ -443,7 +441,7 @@ fn drag_level_to(ui: &Rc<Ui>, pi: u32, ri: u32, x: f64, w: f64) {
 
 fn step_open_level(ui: &Rc<Ui>, pi: u32, up: bool) {
     let Some(ri) = ui.open_level.get() else { return };
-    let Some(r) = shown(ui).and_then(|p| p.resolutions.into_iter().find(|r| r.index == ri)) else { return };
+    let Some(r) = shown(ui).and_then(|p| p.level(ri).cloned()) else { return };
     if r.disabled || locked(ui, pi, ri) || r.supported.is_empty() {
         return;
     }
@@ -479,12 +477,7 @@ pub(super) fn fill_dpi(ui: &Rc<Ui>, c: &DpiCtl, base: &Mouse, p: &Profile, live:
     // What the mouse uses now (read from the mouse itself): the gauge's tooltip.
     match live {
         LiveState::Known(l) => {
-            let dpi = base
-                .profiles
-                .iter()
-                .find(|x| x.index == l.profile)
-                .and_then(|x| x.resolutions.iter().find(|r| r.index == l.level))
-                .map(|r| r.dpi.label());
+            let dpi = base.profile(l.profile).and_then(|x| x.level(l.level)).map(|r| r.dpi.label());
             set_tip(&c.now, &labels::mouse_now(l.profile, l.level, dpi.as_deref()));
             c.now_warn.set_visible(false);
         }
@@ -503,7 +496,7 @@ pub(super) fn fill_dpi(ui: &Rc<Ui>, c: &DpiCtl, base: &Mouse, p: &Profile, live:
     let open = ui
         .open_level
         .get()
-        .filter(|i| p.resolutions.iter().any(|r| r.index == *i && !r.disabled))
+        .filter(|i| p.level(*i).is_some_and(|r| !r.disabled))
         .or_else(|| p.resolutions.iter().find(|r| r.active && !r.disabled).map(|r| r.index))
         .or_else(|| p.resolutions.iter().find(|r| !r.disabled).map(|r| r.index));
     ui.open_level.set(open);
@@ -527,7 +520,7 @@ pub(super) fn fill_dpi(ui: &Rc<Ui>, c: &DpiCtl, base: &Mouse, p: &Profile, live:
     // What is changed while the mouse is being written would be lost with the read after it.
     c.area.set_sensitive(!busy);
 
-    let Some(r) = open.and_then(|o| p.resolutions.iter().find(|r| r.index == o)) else {
+    let Some(r) = open.and_then(|o| p.level(o)) else {
         for w in [c.act.upcast_ref::<gtk::Widget>(), c.def.upcast_ref(), c.off.upcast_ref(), c.spin.upcast_ref()] {
             w.set_sensitive(false);
         }
@@ -568,7 +561,7 @@ pub(super) fn fill_dpi(ui: &Rc<Ui>, c: &DpiCtl, base: &Mouse, p: &Profile, live:
 
     // "aktivna" switches the mouse at once; only for the profile it uses, and only to a level the
     // mouse itself has on (not one switched on here and not written yet).
-    let off_on_mouse = base.profiles.iter().find(|x| x.index == pi).and_then(|x| x.resolutions.iter().find(|x| x.index == r.index)).is_some_and(|x| x.disabled);
+    let off_on_mouse = base.profile(pi).and_then(|x| x.level(r.index)).is_some_and(|x| x.disabled);
     let act_why = if r.active {
         None
     } else if let Some(why) = levels::activate_blocked(r) {

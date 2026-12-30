@@ -170,10 +170,10 @@ fn sentence(name: &str, old: &str, new: &str) -> String {
 /// The row of one write operation (`from` = the mouse now, `to` = after the write).
 fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
     let pi = op.profile();
-    let p = from.profiles.iter().find(|p| p.index == pi);
-    let tp = to.profiles.iter().find(|p| p.index == pi);
-    let res = |i: u32| p.and_then(|p| p.resolutions.iter().find(|r| r.index == i));
-    let led = |i: u32| p.and_then(|p| p.leds.iter().find(|l| l.index == i));
+    let p = from.profile(pi);
+    let tp = to.profile(pi);
+    let res = |i: u32| p.and_then(|p| p.level(i));
+    let led = |i: u32| p.and_then(|p| p.led(i));
     let q = || "?".to_string();
     let lost = |i: u32| res(i).filter(|r| !r.disabled && levels::is_special(r)).map(|r| lost_short(&r.dpi.label()));
     let num = |old: String, new: String, unit: &str, icon: &'static str, tag: String, name: String| Row {
@@ -216,7 +216,7 @@ fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
         WriteOp::ResolutionDefault { res: i, .. } | WriteOp::ResolutionActive { res: i, .. } => {
             let default = matches!(op, WriteOp::ResolutionDefault { .. });
             let old = p.and_then(|p| p.resolutions.iter().find(|r| if default { r.default } else { r.active }));
-            let new_dpi = tp.and_then(|p| p.resolutions.iter().find(|r| r.index == *i)).map(|r| r.dpi.label()).unwrap_or_else(q);
+            let new_dpi = tp.and_then(|p| p.level(*i)).map(|r| r.dpi.label()).unwrap_or_else(q);
             let old_t = old.map(|r| format!("razina {} ({} DPI)", r.index + 1, r.dpi.label())).unwrap_or_else(q);
             let new_t = format!("razina {} ({new_dpi} DPI)", i + 1);
             let name = if default { "Zadana razina" } else { "Aktivna razina" };
@@ -234,7 +234,7 @@ fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
             }
         }
         WriteOp::ButtonMapping { button, mapping, .. } => {
-            let old_m = p.and_then(|p| p.buttons.iter().find(|b| b.index == *button)).map(|b| b.mapping.clone());
+            let old_m = p.and_then(|p| p.button(*button)).map(|b| b.mapping.clone());
             let (old, old_tip) = old_m.as_ref().map(action).unwrap_or((Val::Text(q()), q()));
             let (new, new_tip) = action(mapping);
             let name = art::mouse_button_short(*button);
@@ -324,7 +324,7 @@ fn mouse_sheet(from: &Mouse, to: &Mouse, ops: &[WriteOp], used: Option<u32>, res
         .iter()
         .map(|pi| Group {
             profile: Some(*pi),
-            looks: from.profiles.iter().find(|p| p.index == *pi).map(art::profile_looks).unwrap_or_else(|| vec![Look::Off]),
+            looks: from.profile(*pi).map(art::profile_looks).unwrap_or_else(|| vec![Look::Off]),
             rows: ops.iter().filter(|o| o.profile() == *pi).map(|o| mouse_row(o, from, to)).collect(),
         })
         .collect();
@@ -333,7 +333,7 @@ fn mouse_sheet(from: &Mouse, to: &Mouse, ops: &[WriteOp], used: Option<u32>, res
         restoring,
         warning: if restoring { None } else { labels::write_target_note(&written, used) },
         used: Some(Used {
-            profile: used.map(|u| (u, from.profiles.iter().find(|p| p.index == u).map(art::profile_looks).unwrap_or_else(|| vec![Look::Off]))),
+            profile: used.map(|u| (u, from.profile(u).map(art::profile_looks).unwrap_or_else(|| vec![Look::Off]))),
             other: written.iter().any(|p| Some(*p) != used),
         }),
         groups,

@@ -85,13 +85,7 @@ impl FakeRatbag {
     pub fn new(mut m: Mouse) -> Self {
         assign_paths(&mut m);
         let profile = m.profiles.iter().find(|p| p.active).map(|p| p.index).unwrap_or(0);
-        let level = m
-            .profiles
-            .iter()
-            .find(|p| p.index == profile)
-            .and_then(|p| p.resolutions.iter().find(|r| r.active))
-            .map(|r| r.index)
-            .unwrap_or(0);
+        let level = m.profile(profile).and_then(|p| p.resolutions.iter().find(|r| r.active)).map(|r| r.index).unwrap_or(0);
         let real = RealState { profile, level, mode: 1, defaults: defaults(&m), calls: Vec::new() };
         FakeRatbag {
             working: RefCell::new(m.clone()),

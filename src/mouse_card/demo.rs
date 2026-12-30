@@ -14,7 +14,7 @@ use crate::Ui;
 
 use super::live::LiveState;
 use super::write::on_apply;
-use super::{profile_mut, render_mouse};
+use super::render_mouse;
 
 /// The fake G502 from the tests, for `--demo-mis` screenshots. Profil 5 gets two zone colours
 /// (as in izgled/mis.png) so the two-colour circle can be seen.
@@ -62,7 +62,7 @@ pub fn demo_confirmation(ui: &Rc<Ui>) {
             "boje" => {
                 shown = 3;
                 *ui.live.borrow_mut() = LiveState::Known(Live { profile: 3, level: 1 });
-                if let Some(p) = profile_mut(m, 3) {
+                if let Some(p) = m.profile_mut(3) {
                     p.leds[0].color = (224, 27, 36);
                     p.leds[1].color = (192, 28, 40);
                 }
@@ -70,7 +70,7 @@ pub fn demo_confirmation(ui: &Rc<Ui>) {
             // Right: Profil 1 while the mouse uses profile 4; 6400 → 7000 (cannot come back), G6.
             "mijesano" => {
                 shown = 0;
-                if let Some(p) = profile_mut(m, 0) {
+                if let Some(p) = m.profile_mut(0) {
                     p.resolutions[3].dpi = Dpi::Single(7000);
                     p.buttons[5].mapping = Mapping::Special(special);
                     p.report_rate = Some(500);
@@ -83,7 +83,7 @@ pub fn demo_confirmation(ui: &Rc<Ui>) {
             // Two profiles and many changes (the list scrolls, the buttons stay).
             "dva" => {
                 shown = 1;
-                if let Some(p) = profile_mut(m, 1) {
+                if let Some(p) = m.profile_mut(1) {
                     p.resolutions[0].dpi = Dpi::Single(450);
                     p.resolutions[1].dpi = Dpi::Single(1000);
                     p.resolutions[3].dpi = Dpi::Single(3000);
@@ -93,15 +93,15 @@ pub fn demo_confirmation(ui: &Rc<Ui>) {
                     p.buttons[3].mapping = Mapping::Key(30);
                     p.buttons[6].mapping = Mapping::Button(3);
                 }
-                if let Some(p) = profile_mut(m, 4) {
+                if let Some(p) = m.profile_mut(4) {
                     p.leds[0].color = (0, 200, 120);
                     p.buttons[7].mapping = Mapping::None;
                     p.buttons[8].mapping = Mapping::Special(special);
                 }
             }
             _ => {
-                if let Some(p) = profile_mut(m, 1) {
-                    if let Some(r) = p.resolutions.iter_mut().find(|r| r.index == 3) {
+                if let Some(p) = m.profile_mut(1) {
+                    if let Some(r) = p.level_mut(3) {
                         r.dpi = Dpi::Single(2500);
                     }
                     let _ = levels::make_default(p, 3);
