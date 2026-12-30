@@ -103,8 +103,9 @@ find "$dir" -maxdepth 1 -name '*.log' ! -name 'prozori-*' -exec grep -h '^test r
   END { printf "Testovi bez prozora: %d prolazi, %d ne prolazi, %d preskočeno.\n", passed, failed, ignored }'
 if [ "${1:-}" = --popis ]; then cat "$dir/checks"; fi
 echo "Provjere prozora: $ran od ${total:-?}."
-widget="$(sed -n 's/^Totals: \([1-9][0-9]*\) passed, 0 failed.*/\1/p' "$dir/traka.log")"
-if [ -n "$widget" ]; then
+# The totals also count Qt's own setup and cleanup steps, so count the tests themselves.
+widget="$(grep -c '^PASS .*::test_' "$dir/traka.log" || true)"
+if [ "$widget" != 0 ] && grep -q '^Totals: .* 0 failed, 0 skipped' "$dir/traka.log"; then
   echo "Testovi widgeta za traku: $widget prolazi."
 else
   echo "Testovi widgeta za traku nisu prošli ili se nisu izvršili." >&2

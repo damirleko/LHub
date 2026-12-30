@@ -1,5 +1,5 @@
-//! DPI level rules for the "DPI" card: what a click on a level does, which labels a level
-//! carries and when the "Uključena" / "Zadana" switches may be used.
+//! DPI level rules for the "DPI" card: which labels a level carries and when the "Uključena" /
+//! "Zadana" switches may be used.
 //! Only the collected (unwritten) mouse model is changed here; writing stays in `edit`.
 
 use crate::mouse::{Dpi, Profile, Resolution};
