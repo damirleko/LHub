@@ -15,9 +15,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::art;
-use crate::hidpp::{
-    HidTransport, Hidpp, HidppError, FEATURE_EQUALIZER, FEATURE_LEDS, FEATURE_POWER, FEATURE_SIDETONE,
-};
+use crate::hidpp::{HidTransport, Hidpp, HidppError, FEATURE_EQUALIZER, FEATURE_LEDS, FEATURE_POWER, FEATURE_SIDETONE};
 
 pub const VENDOR_ID: u16 = 0x046D;
 pub const PRODUCT_ID: u16 = 0x0AB5;
@@ -180,7 +178,11 @@ pub fn build_light(effect: u16, color: (u8, u8, u8), brightness: u8, period_ms: 
     let mut p = [0u8; 10];
     let bright = brightness.min(100);
     let period = if period_ms == 0 {
-        if effect == EFFECT_CYCLE { 10000 } else { 4000 }
+        if effect == EFFECT_CYCLE {
+            10000
+        } else {
+            4000
+        }
     } else {
         period_ms
     };
@@ -436,12 +438,7 @@ fn read_zones<T: HidTransport>(h: &mut Hidpp<T>) -> Result<Vec<Zone>, HidppError
 fn read_light<T: HidTransport>(h: &mut Hidpp<T>, zone: &Zone) -> Result<Light, HidppError> {
     let r = h.call(FEATURE_LEDS, 0xE, &[zone.index])?;
     let slot = r[1];
-    let effect = zone
-        .effects
-        .iter()
-        .find(|e| e.slot == slot)
-        .map(|e| e.id)
-        .unwrap_or(0xFFFF);
+    let effect = zone.effects.iter().find(|e| e.slot == slot).map(|e| e.id).unwrap_or(0xFFFF);
     let mut params = [0u8; 10];
     params.copy_from_slice(&r[2..12]);
     Ok(Light { effect, params })
@@ -503,7 +500,11 @@ pub enum Change {
     Sidetone(u8),
     AutoOff(u8),
     /// `persist` = store in the headset's memory (only the "Spremi u slušalice" button).
-    Light { zone: u8, light: Light, persist: bool },
+    Light {
+        zone: u8,
+        light: Light,
+        persist: bool,
+    },
 }
 
 impl Change {
@@ -523,7 +524,11 @@ impl Change {
 }
 
 pub fn db_text(v: i8) -> String {
-    if v > 0 { format!("+{v}") } else { v.to_string() }
+    if v > 0 {
+        format!("+{v}")
+    } else {
+        v.to_string()
+    }
 }
 
 pub fn eq_text(g: &[i8]) -> String {
@@ -572,9 +577,7 @@ fn write_change<T: HidTransport>(h: &mut Hidpp<T>, s: &G733State, c: &Change) ->
         }
         Change::Light { zone, light, persist } => {
             let z = s.zone(*zone).ok_or("zona ne postoji")?;
-            let slot = z
-                .slot_of(light.effect)
-                .ok_or_else(|| format!("zona {} ne podržava {}", zone_name(z), effect_name(light.effect)))?;
+            let slot = z.slot_of(light.effect).ok_or_else(|| format!("zona {} ne podržava {}", zone_name(z), effect_name(light.effect)))?;
             let mut p = vec![*zone, slot];
             p.extend_from_slice(&light.params);
             p.push(if *persist { 1 } else { 0 });
@@ -605,11 +608,7 @@ pub fn compare(c: &Change, after: &G733State) -> Option<String> {
         },
         Change::AutoOff(m) => match after.auto_off {
             Some(got) if got == *m => None,
-            Some(got) => Some(format!(
-                "Gašenje: trebalo je {}, slušalice javljaju {}",
-                auto_off_text(*m),
-                auto_off_text(got)
-            )),
+            Some(got) => Some(format!("Gašenje: trebalo je {}, slušalice javljaju {}", auto_off_text(*m), auto_off_text(got))),
             None => Some("Gašenje nakon mirovanja se ne može pročitati.".into()),
         },
         Change::Light { zone, light, .. } => match after.light(*zone) {
@@ -661,8 +660,8 @@ pub fn load_first_copy(dir: &Path) -> Result<Option<HeadsetBackup>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("Prva kopija slušalica se ne može pročitati: {e}")),
     };
-    let b: HeadsetBackup = serde_json::from_str(&text)
-        .map_err(|e| format!("Prva kopija slušalica je oštećena ({}): {e}", path.display()))?;
+    let b: HeadsetBackup =
+        serde_json::from_str(&text).map_err(|e| format!("Prva kopija slušalica je oštećena ({}): {e}", path.display()))?;
     if b.format != COPY_FORMAT {
         return Err(format!("Prva kopija slušalica ima nepoznat oblik ({}).", b.format));
     }
@@ -679,10 +678,7 @@ pub fn ensure_first_copy(dir: &Path, s: &G733State) -> Result<Option<PathBuf>, S
     }
     let b = HeadsetBackup {
         format: COPY_FORMAT,
-        saved_at_unix: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0),
+        saved_at_unix: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         note: "Postavke slušalica G733 prije prvog zapisivanja (LHub). Ne mijenjaj ručno.".into(),
         state: s.clone(),
     };
@@ -725,10 +721,9 @@ pub fn apply<T: HidTransport>(h: &mut Hidpp<T>, backup_dir: &Path, change: &Chan
     let Some(before) = read_or_outcome(h, &mut out, "Ništa nije zapisano.") else { return out };
     let copy = ensure_first_copy(backup_dir, &before).and_then(|created| match load_first_copy(backup_dir)? {
         Some(b) if b.state.covers(change) => Ok(created),
-        Some(_) => Err(format!(
-            "Prva kopija slušalica ({}) nema ovu postavku, ne bi se moglo vratiti.",
-            first_copy_path(backup_dir).display()
-        )),
+        Some(_) => {
+            Err(format!("Prva kopija slušalica ({}) nema ovu postavku, ne bi se moglo vratiti.", first_copy_path(backup_dir).display()))
+        }
         None => Err("Prva kopija slušalica je nestala.".into()),
     });
     match copy {
@@ -800,9 +795,7 @@ pub const PRESETS: [(&str, [i8; 10]); 4] = [
 /// A 10-point curve adapted to `info` (band count and dB range).
 pub fn preset_gains(curve: &[i8], info: &EqInfo) -> Vec<i8> {
     let n = info.bands_hz.len();
-    (0..n)
-        .map(|i| curve.get(i * curve.len() / n.max(1)).copied().unwrap_or(0).clamp(info.min_db, info.max_db))
-        .collect()
+    (0..n).map(|i| curve.get(i * curve.len() / n.max(1)).copied().unwrap_or(0).clamp(info.min_db, info.max_db)).collect()
 }
 
 /// Index in `PRESETS` that equals `gains`, if any.

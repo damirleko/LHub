@@ -59,10 +59,7 @@ pub fn update_actions(ui: &Rc<Ui>) {
     v.apply_count.set_text(&n.to_string());
     v.apply.set_sensitive(!busy && n > 0);
     v.discard.set_sensitive(!busy && n > 0);
-    set_tip(
-        &v.apply,
-        &if busy { "Radim s mišem…".to_string() } else { format!("Primijeni {n} {}", labels::changes_word_acc(n)) },
-    );
+    set_tip(&v.apply, &if busy { "Radim s mišem…".to_string() } else { format!("Primijeni {n} {}", labels::changes_word_acc(n)) });
     ui.restore.set_sensitive(!busy && here && ui.first_copy_exists() && ui.base.borrow().is_some());
     ui.problems.set_text(&problems.join("\n"));
     ui.problems.set_visible(!problems.is_empty());
@@ -210,11 +207,7 @@ impl LiveMouse for Unopened {
 
 /// Runs a write/restore in a worker thread with ratbagd and the mouse's own HID++ interface
 /// (to keep its profile and level), then shows the outcome and the mouse as read back.
-fn run_job(
-    ui: &Rc<Ui>,
-    restoring: bool,
-    job: impl FnOnce(&SystemBus, Option<&mut dyn LiveMouse>) -> Outcome + Send + 'static,
-) {
+fn run_job(ui: &Rc<Ui>, restoring: bool, job: impl FnOnce(&SystemBus, Option<&mut dyn LiveMouse>) -> Outcome + Send + 'static) {
     if ui.busy.replace(true) {
         ui.mouse_toast.show(labels::MOUSE_BUSY);
         return;

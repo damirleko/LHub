@@ -14,10 +14,10 @@ use crate::confirm_view;
 use crate::Ui;
 
 use super::clean_mic::{mic_run, MicOp, MIC};
-use super::messages::{set_result, show_outcomes, ONLY_OFF};
-use super::slider::DRAGGING;
 #[cfg(test)]
 use super::current;
+use super::messages::{set_result, show_outcomes, ONLY_OFF};
+use super::slider::DRAGGING;
 use super::{demo, demo_refused, render, update_busy, update_save};
 
 thread_local! {
@@ -108,10 +108,7 @@ fn read_now() -> (HeadsetStatus, Result<G733State, ReadError>) {
         f.eq = [7, 6, 4, 2, 0, 0, 0, 0, 0, 0];
         f.sidetone = 20;
         let mut h = lhub::hidpp::Hidpp::new(f);
-        let battery = HeadsetStatus::Ready(hc::Headset {
-            capabilities: vec![],
-            battery: Battery::Level { percent: 64, charging: false },
-        });
+        let battery = HeadsetStatus::Ready(hc::Headset { capabilities: vec![], battery: Battery::Level { percent: 64, charging: false } });
         return (battery, g733::read_state(&mut h));
     }
     let battery = hc::read_headset(&SystemRunner::default());

@@ -166,13 +166,7 @@ impl Service {
         Service { watcher, probes: vec![], reads: vec![], sent: vec![] }
     }
 
-    fn run(
-        &mut self,
-        from: u64,
-        to: u64,
-        probe: impl Fn(u64) -> Probe,
-        read: impl Fn(u64) -> HeadsetStatus,
-    ) {
+    fn run(&mut self, from: u64, to: u64, probe: impl Fn(u64) -> Probe, read: impl Fn(u64) -> HeadsetStatus) {
         let times: Vec<u64> = (from..=to).step_by(watch::STEP.as_secs() as usize).collect();
         self.at(&times, probe, read);
     }

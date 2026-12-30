@@ -13,8 +13,8 @@ use crate::confirm_view;
 use crate::Ui;
 
 use super::live::LiveState;
-use super::write::on_apply;
 use super::render_mouse;
+use super::write::on_apply;
 
 /// The fake G502 from the tests, for `--demo-mis` screenshots. Profil 5 gets two zone colours
 /// (as in izgled/mis.png) so the two-colour circle can be seen.

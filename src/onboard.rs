@@ -32,10 +32,8 @@ pub const FN_SET_LEVEL: u8 = 12;
 pub const MODE_ONBOARD: u8 = 1;
 
 /// The only HID++ calls made to the mouse.
-pub const MOUSE_ALLOWED: Allowed = &[
-    (FEATURE_ROOT, &[0]),
-    (FEATURE_ONBOARD, &[FN_GET_MODE, FN_SET_PROFILE, FN_GET_PROFILE, FN_GET_LEVEL, FN_SET_LEVEL]),
-];
+pub const MOUSE_ALLOWED: Allowed =
+    &[(FEATURE_ROOT, &[0]), (FEATURE_ONBOARD, &[FN_GET_MODE, FN_SET_PROFILE, FN_GET_PROFILE, FN_GET_LEVEL, FN_SET_LEVEL])];
 
 pub const VENDOR_ID: u16 = 0x046d;
 pub const PRODUCT_ID: u16 = 0xc08b;

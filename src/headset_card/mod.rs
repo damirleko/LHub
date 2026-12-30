@@ -83,7 +83,13 @@ fn battery_text(ui: &Ui) -> Option<(String, String, &'static str)> {
             Battery::Level { percent, charging } => Some((
                 percent.to_string(),
                 format!("Baterija {percent}%{}", if *charging { ", puni se" } else { "" }),
-                if *percent >= 40 { "ok" } else if *percent >= 15 { "low" } else { "bad" },
+                if *percent >= 40 {
+                    "ok"
+                } else if *percent >= 15 {
+                    "low"
+                } else {
+                    "bad"
+                },
             )),
             Battery::Charging => Some(("⚡".into(), "Baterija se puni".into(), "ok")),
             Battery::Unavailable(_) => Some(("—".into(), "Baterija se ne može pročitati".into(), "dim")),
@@ -141,10 +147,8 @@ fn current(ui: &Ui) -> Option<G733State> {
 }
 
 fn shape(ui: &Ui, s: &G733State) -> String {
-    let zones: Vec<String> = sorted_zones(s)
-        .iter()
-        .map(|z| format!("{}:{:?}", z.index, s.light(z.index).map(|l| effect_options(z, l.effect))))
-        .collect();
+    let zones: Vec<String> =
+        sorted_zones(s).iter().map(|z| format!("{}:{:?}", z.index, s.light(z.index).map(|l| effect_options(z, l.effect)))).collect();
     format!(
         "{}|{:?}|{:?}|{}|{:?}|{}|{:?}|{:?}",
         ui.wide.get(),

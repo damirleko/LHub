@@ -17,9 +17,9 @@ use crate::svg::{self, set_tip};
 use crate::view;
 use crate::Ui;
 
-use super::{refresh, with_edit};
 #[cfg(test)]
 use super::CONTROLS;
+use super::{refresh, with_edit};
 
 /// Last entry of every button list: catch any key or combination.
 const OTHER_KEY: &str = "Druga tipka…";
@@ -127,7 +127,8 @@ fn set_group_open(row: &gtk::ListBoxRow, open: bool) {
         a.set_text(if open { "⌄" } else { "›" });
     }
     row.update_state(&[gtk::accessible::State::Expanded(Some(open))]);
-    let name = row.first_child().and_then(|h| h.first_child()).and_downcast::<gtk::Label>().map(|l| l.text().to_string()).unwrap_or_default();
+    let name =
+        row.first_child().and_then(|h| h.first_child()).and_downcast::<gtk::Label>().map(|l| l.text().to_string()).unwrap_or_default();
     set_tip(row, &format!("{name}: {}", if open { "zatvori popis tipki" } else { "otvori popis tipki" }));
 }
 
@@ -455,10 +456,7 @@ fn set_mapping(m: &mut Mouse, pi: u32, bi: u32, mapping: Mapping) {
 
 /// "Druga tipka…": waits for a key or combination; Esc cancels.
 fn capture_key(ui: &Rc<Ui>, pi: u32, bi: u32) {
-    let d = view::alert(
-        &format!("{}: druga tipka", button_title(bi)),
-        "Pritisni tipku. Esc odustaje",
-    );
+    let d = view::alert(&format!("{}: druga tipka", button_title(bi)), "Pritisni tipku. Esc odustaje");
     let shown = gtk::Label::new(Some("Čekam tipku…"));
     shown.add_css_class("capture");
     d.set_extra_child(Some(&shown));

@@ -131,10 +131,8 @@ pub(super) fn save_only_after_light_change() {
 /// Switched off, the drawing is grey, controls are off, the text says so, no battery.
 pub(super) fn headset_off_is_grey_and_disabled() {
     let ui = new_ui("slusalice");
-    *ui.headset.borrow_mut() = Some(HeadsetStatus::Ready(Headset {
-        capabilities: vec![],
-        battery: Battery::Level { percent: 77, charging: false },
-    }));
+    *ui.headset.borrow_mut() =
+        Some(HeadsetStatus::Ready(Headset { capabilities: vec![], battery: Battery::Level { percent: 77, charging: false } }));
     *ui.g733.borrow_mut() = Some(Ok(fake_state()));
     headset_card::render(&ui);
     spin();
@@ -340,7 +338,11 @@ pub(super) fn colour_then_effect_keeps_both() -> Result<(), String> {
     let sent = headset_card::take_sent().join(" ");
     close_window(&window);
     let last = format!("{:?}", g733::Change::Light { zone, light: want, persist: false });
-    if sent.ends_with(&format!("{last}]")) { Ok(()) } else { Err(format!("zadnje poslano nije crvena s novim efektom:\n  poslano {sent}\n  treba {last}")) }
+    if sent.ends_with(&format!("{last}]")) {
+        Ok(())
+    } else {
+        Err(format!("zadnje poslano nije crvena s novim efektom:\n  poslano {sent}\n  treba {last}"))
+    }
 }
 
 pub(super) fn back_to_the_old_value_is_sent() -> Result<(), String> {
@@ -355,7 +357,11 @@ pub(super) fn back_to_the_old_value_is_sent() -> Result<(), String> {
     settle(100);
     let sent = headset_card::take_sent().join(" ");
     close_window(&window);
-    if sent.is_empty() || sent.ends_with("AutoOff(30)]") { Ok(()) } else { Err(format!("slušalice ostaju na 15 umjesto 30, poslano {sent}")) }
+    if sent.is_empty() || sent.ends_with("AutoOff(30)]") {
+        Ok(())
+    } else {
+        Err(format!("slušalice ostaju na 15 umjesto 30, poslano {sent}"))
+    }
 }
 
 pub(super) fn end_of_a_write_leaves_a_held_slider() -> Result<(), String> {
@@ -441,7 +447,10 @@ pub(super) fn one_band_keeps_the_curve_being_written() -> Result<(), String> {
     headset_card::set_band(&ui, None, 0, 1.0);
     let after = headset_card::take_sent().join(" ");
     close_window(&window);
-    check(sent == "[Eq([7, 6, 4, 2, 0, 3, 0, 0, 0, 0])]" && after == "[Eq([1, -3, -2, -1, 0, 2, 4, 5, 4, 2])]", format!("poslano {sent}, poslije {after}"))
+    check(
+        sent == "[Eq([7, 6, 4, 2, 0, 3, 0, 0, 0, 0])]" && after == "[Eq([1, -3, -2, -1, 0, 2, 4, 5, 4, 2])]",
+        format!("poslano {sent}, poslije {after}"),
+    )
 }
 
 /// The disk button during "Vrati" stores what the copy brings back, not the old lighting.
@@ -456,7 +465,13 @@ pub(super) fn storing_during_a_restore_stores_the_copy() -> Result<(), String> {
     headset_card::finish(&ui, true); // and then what waited
     let sent = headset_card::take_sent();
     close_window(&window);
-    check(sent.len() == 2 && sent[0] == "vraćanje" && sent[1].matches("params: [0, 255, 0, ").count() == 2 && sent[1].matches("persist: true").count() == 2, format!("{sent:?}"))
+    check(
+        sent.len() == 2
+            && sent[0] == "vraćanje"
+            && sent[1].matches("params: [0, 255, 0, ").count() == 2
+            && sent[1].matches("persist: true").count() == 2,
+        format!("{sent:?}"),
+    )
 }
 
 pub(super) fn earlier_error_stays_behind_what_waited() -> Result<(), String> {
@@ -481,7 +496,10 @@ pub(super) fn earlier_error_stays_behind_what_waited() -> Result<(), String> {
     headset_done(&ui);
     let off_gone = !ui.hs_result.is_visible();
     close_window(&window);
-    check(both.contains("stalo") && both.contains("ugašene") && kept.contains("stalo") && gone && off_gone, format!("{both} / {kept} / {gone} / {off_gone}"))
+    check(
+        both.contains("stalo") && both.contains("ugašene") && kept.contains("stalo") && gone && off_gone,
+        format!("{both} / {kept} / {gone} / {off_gone}"),
+    )
 }
 
 /// Started again while the closed window waits for a write: the window is back and stays.
@@ -530,5 +548,8 @@ pub(super) fn closing_waits_for_the_write() -> Result<(), String> {
         !open()
     });
     let sent = headset_card::take_sent();
-    check(hidden && !early && !open() && sent == ["[Sidetone(77)]"], format!("skriven: {hidden}, prerano: {early}, zatvoren: {}, poslano: {sent:?}", !open()))
+    check(
+        hidden && !early && !open() && sent == ["[Sidetone(77)]"],
+        format!("skriven: {hidden}, prerano: {early}, zatvoren: {}, poslano: {sent:?}", !open()),
+    )
 }

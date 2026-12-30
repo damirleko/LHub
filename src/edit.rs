@@ -113,10 +113,7 @@ pub fn tapped_key(m: &Mapping) -> Option<u32> {
 pub fn added_modifiers(expected: &Mapping, actual: &Mapping) -> Option<Vec<u32>> {
     let key = tapped_key(expected)?;
     let Mapping::Macro(ev) = actual else { return None };
-    let presses: Vec<u32> = ev
-        .iter()
-        .filter_map(|e| if let MacroEvent::Press(k) = e { Some(*k) } else { None })
-        .collect();
+    let presses: Vec<u32> = ev.iter().filter_map(|e| if let MacroEvent::Press(k) = e { Some(*k) } else { None }).collect();
     if !presses.contains(&key) {
         return None;
     }
@@ -143,11 +140,7 @@ pub fn diff(from: &Mouse, to: &Mouse) -> Vec<WriteOp> {
                 ops.push(WriteOp::ReportRate { profile, hz: b });
             }
         }
-        let pairs: Vec<_> = tp
-            .resolutions
-            .iter()
-            .filter_map(|tr| fp.level(tr.index).map(|fr| (fr, tr)))
-            .collect();
+        let pairs: Vec<_> = tp.resolutions.iter().filter_map(|tr| fp.level(tr.index).map(|fr| (fr, tr))).collect();
         // Enable first, then values, then default/active, disable last so a level is never
         // active while disabled.
         for (fr, tr) in &pairs {
@@ -285,11 +278,9 @@ pub fn describe(op: &WriteOp, from: &Mouse) -> ChangeLine {
             if *enabled { "isključena" } else { "uključena" }.to_string(),
             if *enabled { "uključena" } else { "isključena" }.to_string(),
         ),
-        WriteOp::ResolutionDpi { res: i, dpi, .. } => (
-            format!("DPI razina {}", i + 1),
-            res(*i).map(|r| r.dpi.label()).unwrap_or_else(unknown),
-            dpi.label(),
-        ),
+        WriteOp::ResolutionDpi { res: i, dpi, .. } => {
+            (format!("DPI razina {}", i + 1), res(*i).map(|r| r.dpi.label()).unwrap_or_else(unknown), dpi.label())
+        }
         WriteOp::ResolutionDefault { res: i, .. } | WriteOp::ResolutionActive { res: i, .. } => {
             let default = matches!(op, WriteOp::ResolutionDefault { .. });
             let old = p.and_then(|p| p.resolutions.iter().find(|r| if default { r.default } else { r.active }));
@@ -302,9 +293,7 @@ pub fn describe(op: &WriteOp, from: &Mouse) -> ChangeLine {
         }
         WriteOp::ButtonMapping { button, mapping, .. } => (
             labels::g502_button_name(*button),
-            p.and_then(|p| p.button(*button))
-                .map(|b| labels::mapping_text(&b.mapping))
-                .unwrap_or_else(unknown),
+            p.and_then(|p| p.button(*button)).map(|b| labels::mapping_text(&b.mapping)).unwrap_or_else(unknown),
             labels::mapping_text(mapping),
         ),
         WriteOp::LedMode { led: i, mode, .. } => (
@@ -312,11 +301,9 @@ pub fn describe(op: &WriteOp, from: &Mouse) -> ChangeLine {
             led(*i).map(|l| labels::led_mode_text(l.mode)).unwrap_or_else(unknown),
             labels::led_mode_text(*mode),
         ),
-        WriteOp::LedColor { led: i, color, .. } => (
-            format!("{} · boja", labels::g502_led_name(*i)),
-            led(*i).map(|l| hex(l.color)).unwrap_or_else(unknown),
-            hex(*color),
-        ),
+        WriteOp::LedColor { led: i, color, .. } => {
+            (format!("{} · boja", labels::g502_led_name(*i)), led(*i).map(|l| hex(l.color)).unwrap_or_else(unknown), hex(*color))
+        }
         WriteOp::LedBrightness { led: i, brightness, .. } => (
             format!("{} · svjetlina", labels::g502_led_name(*i)),
             led(*i).map(|l| l.brightness.to_string()).unwrap_or_else(unknown),
@@ -426,10 +413,7 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
                     }
                 }
                 if !held.is_empty() {
-                    errs.push(format!(
-                        "{t}: makro na tipki „{}” pritišće tipku koju ne otpušta.",
-                        labels::g502_button_name(b.index)
-                    ));
+                    errs.push(format!("{t}: makro na tipki „{}” pritišće tipku koju ne otpušta.", labels::g502_button_name(b.index)));
                 }
             }
         }
@@ -469,30 +453,22 @@ fn missing_parts(expected: &Mouse, actual: &Mouse) -> Vec<String> {
 /// Compares the expected state with what the mouse reports. Empty = everything matches.
 pub fn verify(expected: &Mouse, actual: &Mouse) -> Vec<String> {
     let mut found = missing_parts(expected, actual);
-    found.extend(diff(actual, expected)
-        .iter()
-        .map(|op| {
-            if let WriteOp::ButtonMapping { profile, button, mapping } = op {
-                let got = actual.profile(*profile).and_then(|p| p.button(*button)).map(|b| b.mapping.clone());
-                if let Some(mods) = got.as_ref().and_then(|g| added_modifiers(mapping, g)) {
-                    let names: Vec<_> = mods.iter().map(|m| labels::key_name(*m)).collect();
-                    return format!(
-                        "{} · {}: miš je tipki dodao modifikatore ({}) — poznata greška libratbaga na žičanom G502 HERO (Piper 1076).",
-                        labels::profile_title(*profile),
-                        labels::g502_button_name(*button),
-                        names.join(", ")
-                    );
-                }
+    found.extend(diff(actual, expected).iter().map(|op| {
+        if let WriteOp::ButtonMapping { profile, button, mapping } = op {
+            let got = actual.profile(*profile).and_then(|p| p.button(*button)).map(|b| b.mapping.clone());
+            if let Some(mods) = got.as_ref().and_then(|g| added_modifiers(mapping, g)) {
+                let names: Vec<_> = mods.iter().map(|m| labels::key_name(*m)).collect();
+                return format!(
+                    "{} · {}: miš je tipki dodao modifikatore ({}) — poznata greška libratbaga na žičanom G502 HERO (Piper 1076).",
+                    labels::profile_title(*profile),
+                    labels::g502_button_name(*button),
+                    names.join(", ")
+                );
             }
-            let line = describe(op, actual);
-            format!(
-                "{} · {}: trebalo je {}, miš javlja {}",
-                labels::profile_title(line.profile),
-                line.what,
-                line.new,
-                line.old
-            )
-        }));
+        }
+        let line = describe(op, actual);
+        format!("{} · {}: trebalo je {}, miš javlja {}", labels::profile_title(line.profile), line.what, line.new, line.old)
+    }));
     found
 }
 
@@ -503,9 +479,7 @@ fn mapping_value(m: &Mapping) -> Option<PropValue> {
         Mapping::Special(s) => (2, PropValue::U32(*s)),
         // A single key is never sent as type 3: ratbagd 0.18 / the G502 HERO can turn it into the
         // key plus random modifiers. It is sent as a short macro: press, then release the key.
-        Mapping::Key(k) => {
-            return mapping_value(&Mapping::Macro(vec![MacroEvent::Press(*k), MacroEvent::Release(*k)]))
-        }
+        Mapping::Key(k) => return mapping_value(&Mapping::Macro(vec![MacroEvent::Press(*k), MacroEvent::Release(*k)])),
         Mapping::Macro(ev) => (
             4,
             PropValue::Array(
@@ -540,17 +514,11 @@ pub struct Timing {
 
 impl Timing {
     /// For the real ratbagd: Commit returns before the mouse is written, so wait up to 10 s.
-    pub const REAL: Timing = Timing {
-        settle: Duration::from_millis(300),
-        dirty_timeout: Duration::from_secs(10),
-        dirty_poll: Duration::from_millis(20),
-    };
+    pub const REAL: Timing =
+        Timing { settle: Duration::from_millis(300), dirty_timeout: Duration::from_secs(10), dirty_poll: Duration::from_millis(20) };
     /// For tests with the fake ratbagd.
-    pub const TEST: Timing = Timing {
-        settle: Duration::ZERO,
-        dirty_timeout: Duration::from_millis(300),
-        dirty_poll: Duration::from_millis(1),
-    };
+    pub const TEST: Timing =
+        Timing { settle: Duration::ZERO, dirty_timeout: Duration::from_millis(300), dirty_poll: Duration::from_millis(1) };
 }
 
 /// After Commit: waits until ratbagd reports no profile with unwritten changes (IsDirty false).
@@ -561,9 +529,7 @@ pub fn wait_until_written(bus: &dyn RatbagBus, target: &Mouse, timing: Timing) -
     loop {
         let mut dirty = Vec::new();
         for p in &target.profiles {
-            let props = bus
-                .get_all(&p.path, iface::PROFILE)
-                .map_err(|e| format!("Nakon zapisivanja ratbagd ne odgovara: {e:?}"))?;
+            let props = bus.get_all(&p.path, iface::PROFILE).map_err(|e| format!("Nakon zapisivanja ratbagd ne odgovara: {e:?}"))?;
             if matches!(props.get("IsDirty"), Some(PropValue::Bool(true))) {
                 dirty.push(labels::profile_title(p.index));
             }
@@ -597,27 +563,20 @@ pub fn send_ops(bus: &dyn RatbagBus, target: &Mouse, ops: &[WriteOp]) -> Result<
     for op in ops {
         let fail = |e: String| format!("Zapisivanje je stalo kod „{}”: {e}", describe(op, target).text());
         let p = target.profile(op.profile()).ok_or_else(|| fail("profil ne postoji".into()))?;
-        let res_path = |i: u32| {
-            p.level(i).map(|r| r.path.clone()).ok_or_else(|| fail("DPI razina ne postoji".into()))
-        };
-        let led_path = |i: u32| {
-            p.led(i).map(|l| l.path.clone()).ok_or_else(|| fail("svjetlo ne postoji".into()))
-        };
+        let res_path = |i: u32| p.level(i).map(|r| r.path.clone()).ok_or_else(|| fail("DPI razina ne postoji".into()));
+        let led_path = |i: u32| p.led(i).map(|l| l.path.clone()).ok_or_else(|| fail("svjetlo ne postoji".into()));
         let err = |e: mouse::BusError| fail(format!("{e:?}"));
         match op {
-            WriteOp::ReportRate { hz, .. } => {
-                bus.set_property(&p.path, iface::PROFILE, "ReportRate", PropValue::U32(*hz)).map_err(err)?
+            WriteOp::ReportRate { hz, .. } => bus.set_property(&p.path, iface::PROFILE, "ReportRate", PropValue::U32(*hz)).map_err(err)?,
+            WriteOp::ResolutionEnabled { res, enabled, .. } => {
+                bus.set_property(&res_path(*res)?, iface::RESOLUTION, "IsDisabled", PropValue::Bool(!enabled)).map_err(err)?
             }
-            WriteOp::ResolutionEnabled { res, enabled, .. } => bus
-                .set_property(&res_path(*res)?, iface::RESOLUTION, "IsDisabled", PropValue::Bool(!enabled))
-                .map_err(err)?,
             WriteOp::ResolutionDpi { res, dpi, .. } => {
                 let v = match dpi {
                     Dpi::Single(d) => PropValue::U32(*d),
                     Dpi::Xy(x, y) => PropValue::Struct(vec![PropValue::U32(*x), PropValue::U32(*y)]),
                 };
-                bus.set_property(&res_path(*res)?, iface::RESOLUTION, "Resolution", PropValue::Variant(Box::new(v)))
-                    .map_err(err)?
+                bus.set_property(&res_path(*res)?, iface::RESOLUTION, "Resolution", PropValue::Variant(Box::new(v))).map_err(err)?
             }
             WriteOp::ResolutionDefault { res, .. } => {
                 bus.call_u32(&res_path(*res)?, iface::RESOLUTION, "SetDefault").map_err(err)?;
@@ -630,27 +589,23 @@ pub fn send_ops(bus: &dyn RatbagBus, target: &Mouse, ops: &[WriteOp]) -> Result<
                 let v = mapping_value(mapping).ok_or_else(|| fail("nepoznata radnja".into()))?;
                 bus.set_property(&path, iface::BUTTON, "Mapping", v).map_err(err)?
             }
-            WriteOp::LedMode { led, mode, .. } => bus
-                .set_property(&led_path(*led)?, iface::LED, "Mode", PropValue::U32(mode.code()))
-                .map_err(err)?,
+            WriteOp::LedMode { led, mode, .. } => {
+                bus.set_property(&led_path(*led)?, iface::LED, "Mode", PropValue::U32(mode.code())).map_err(err)?
+            }
             WriteOp::LedColor { led, color, .. } => bus
                 .set_property(
                     &led_path(*led)?,
                     iface::LED,
                     "Color",
-                    PropValue::Struct(vec![
-                        PropValue::U32(color.0 as u32),
-                        PropValue::U32(color.1 as u32),
-                        PropValue::U32(color.2 as u32),
-                    ]),
+                    PropValue::Struct(vec![PropValue::U32(color.0 as u32), PropValue::U32(color.1 as u32), PropValue::U32(color.2 as u32)]),
                 )
                 .map_err(err)?,
-            WriteOp::LedBrightness { led, brightness, .. } => bus
-                .set_property(&led_path(*led)?, iface::LED, "Brightness", PropValue::U32(*brightness))
-                .map_err(err)?,
-            WriteOp::LedDuration { led, ms, .. } => bus
-                .set_property(&led_path(*led)?, iface::LED, "EffectDuration", PropValue::U32(*ms))
-                .map_err(err)?,
+            WriteOp::LedBrightness { led, brightness, .. } => {
+                bus.set_property(&led_path(*led)?, iface::LED, "Brightness", PropValue::U32(*brightness)).map_err(err)?
+            }
+            WriteOp::LedDuration { led, ms, .. } => {
+                bus.set_property(&led_path(*led)?, iface::LED, "EffectDuration", PropValue::U32(*ms)).map_err(err)?
+            }
             WriteOp::ProfileActive { .. } => {
                 bus.call_u32(&p.path, iface::PROFILE, "SetActive").map_err(err)?;
             }
@@ -692,7 +647,9 @@ fn read_live(live: &mut Option<&mut dyn LiveMouse>) -> Result<Live, String> {
         },
         None => String::new(),
     };
-    Err(format!("Miš se ne može izravno pročitati{why}, pa ne znam koji profil i razinu koristi. Ako se ponavlja, odspoji ga i ponovno spoji."))
+    Err(format!(
+        "Miš se ne može izravno pročitati{why}, pa ne znam koji profil i razinu koristi. Ako se ponavlja, odspoji ga i ponovno spoji."
+    ))
 }
 
 /// Writes `ops` and keeps the mouse on the profile and level it really uses:
@@ -928,21 +885,13 @@ pub fn restore_first_copy(bus: &dyn RatbagBus, live: Option<&mut dyn LiveMouse>,
         return out;
     }
     if fresh.profiles.len() != saved.mouse.profiles.len() {
-        out.error = Some(format!(
-            "Miš ima {} profila, a kopija {}. Ništa nije vraćeno.",
-            fresh.profiles.len(),
-            saved.mouse.profiles.len()
-        ));
+        out.error = Some(format!("Miš ima {} profila, a kopija {}. Ništa nije vraćeno.", fresh.profiles.len(), saved.mouse.profiles.len()));
         return out;
     }
     for p in &saved.mouse.profiles {
         for b in &p.buttons {
             if matches!(b.mapping, Mapping::Unknown(_)) {
-                out.notes.push(format!(
-                    "{} · {}: ne može se vratiti",
-                    labels::profile_title(p.index),
-                    art::mouse_button_short(b.index)
-                ));
+                out.notes.push(format!("{} · {}: ne može se vratiti", labels::profile_title(p.index), art::mouse_button_short(b.index)));
             }
         }
     }
@@ -981,12 +930,7 @@ pub fn restore_plan(now: &Mouse, copy: &Mouse) -> (Vec<WriteOp>, Vec<String>) {
                     if r.disabled {
                         stays_off.push((*profile, *res));
                     }
-                    lost.push(format!(
-                        "{} · R{}: {} se ne vraća, {stays}",
-                        labels::profile_title(*profile),
-                        res + 1,
-                        dpi.label(),
-                    ));
+                    lost.push(format!("{} · R{}: {} se ne vraća, {stays}", labels::profile_title(*profile), res + 1, dpi.label(),));
                     continue;
                 }
             }
@@ -1018,11 +962,7 @@ pub fn restore_plan(now: &Mouse, copy: &Mouse) -> (Vec<WriteOp>, Vec<String>) {
         WriteOp::ResolutionEnabled { profile, res, enabled: false } => {
             let kept = end.profile(*profile).is_some_and(|p| p.resolutions.iter().any(|r| r.index == *res && r.default));
             if kept {
-                lost.push(format!(
-                    "{} · R{}: ostaje uključena jer je zadana",
-                    labels::profile_title(*profile),
-                    res + 1
-                ));
+                lost.push(format!("{} · R{}: ostaje uključena jer je zadana", labels::profile_title(*profile), res + 1));
             }
             !kept
         }

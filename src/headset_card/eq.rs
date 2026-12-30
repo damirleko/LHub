@@ -79,8 +79,7 @@ pub(super) fn presets_row(ui: &Rc<Ui>, s: &G733State, up: &mut Vec<Updater>) -> 
     let u = ui.clone();
     save.connect_clicked(move |_| {
         let Some(s) = current(&u) else { return };
-        let changes: Vec<Change> =
-            s.lights.iter().map(|(z, l)| Change::Light { zone: *z, light: l.clone(), persist: true }).collect();
+        let changes: Vec<Change> = s.lights.iter().map(|(z, l)| Change::Light { zone: *z, light: l.clone(), persist: true }).collect();
         run(&u, changes);
     });
     row.append(&save);
@@ -251,10 +250,5 @@ fn zero_geometry(sc: &gtk::Scale, target: &gtk::Widget, min: f64, max: f64) -> O
     let top = tb.y() as f64 + knob / 2.0;
     let bottom = (tb.y() + tb.height()) as f64 - knob / 2.0;
     let frac = if max > min { max / (max - min) } else { 0.5 };
-    Some(ZeroGeometry {
-        y0: top + frac * (bottom - top),
-        yv: sb.y() as f64 + knob / 2.0,
-        x: (tb.x() + tb.width() / 2.0) as f64,
-        knob,
-    })
+    Some(ZeroGeometry { y0: top + frac * (bottom - top), yv: sb.y() as f64 + knob / 2.0, x: (tb.x() + tb.width() / 2.0) as f64, knob })
 }

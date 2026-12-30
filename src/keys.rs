@@ -92,10 +92,8 @@ pub fn combo_of(ev: &[MacroEvent]) -> Option<(Vec<u32>, u32)> {
         (MacroEvent::Press(a), MacroEvent::Release(b)) if a == b => *a,
         _ => return None,
     };
-    let releases: Vec<u32> = ev[m + 2..]
-        .iter()
-        .map(|e| if let MacroEvent::Release(k) = e { Some(*k) } else { None })
-        .collect::<Option<_>>()?;
+    let releases: Vec<u32> =
+        ev[m + 2..].iter().map(|e| if let MacroEvent::Release(k) = e { Some(*k) } else { None }).collect::<Option<_>>()?;
     let expected: Vec<u32> = mods.iter().rev().copied().collect();
     (releases == expected).then_some((mods, key))
 }

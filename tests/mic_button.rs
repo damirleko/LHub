@@ -137,11 +137,8 @@ fn press_after(rounds: &[(u64, bool)], between: &[(usize, &str)]) -> bool {
         for (_, r) in between.iter().filter(|(before, _)| *before == i) {
             mic_button::lock(&mic).report(&report(r));
         }
-        let battery = if *on {
-            Battery::Level { percent: 60, charging: false }
-        } else {
-            Battery::Unavailable("BATTERY_UNAVAILABLE".into())
-        };
+        let battery =
+            if *on { Battery::Level { percent: 60, charging: false } } else { Battery::Unavailable("BATTERY_UNAVAILABLE".into()) };
         let status = HeadsetStatus::Ready(Headset { capabilities: vec!["battery".into()], battery });
         w.tick(&status, None, *now, &mut |_| Ok(())).unwrap();
     }

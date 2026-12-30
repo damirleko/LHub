@@ -157,10 +157,7 @@ pub(super) fn shows_profile_4_when_ratbagd_says_2() {
     mouse_card::render_mouse(&ui);
     spin();
     assert!(ui.mouse.banner_visible());
-    assert_eq!(
-        ui.mouse.banner_text(),
-        "Uređuješ profil 2, a miš koristi profil 4. Promjenu ćeš osjetiti kad prebaciš miš na profil 2."
-    );
+    assert_eq!(ui.mouse.banner_text(), "Uređuješ profil 2, a miš koristi profil 4. Promjenu ćeš osjetiti kad prebaciš miš na profil 2.");
     let switch = mouse_named(&ui, "k-switch-profile");
     assert!(switch.get_visible() && has_icon(&switch, "mouse"));
     assert_eq!(tip(&switch), "Prebaci miš na profil 2", "the picture button has its full name");
@@ -424,7 +421,11 @@ pub(super) fn layout_follows_window_size() {
         assert_eq!(ui.wide.get(), wide, "{w}x{h}");
         // The compositor draws the window's border: the dark panel leaves no see-through strip inside it.
         let b = ui.shell.compute_bounds(&window).expect("panel bounds");
-        assert_eq!((b.x(), b.y(), b.width(), b.height()), (0.0, 0.0, window.width() as f32, window.height() as f32), "{w}x{h}: panel fills the window");
+        assert_eq!(
+            (b.x(), b.y(), b.width(), b.height()),
+            (0.0, 0.0, window.width() as f32, window.height() as f32),
+            "{w}x{h}: panel fills the window"
+        );
         let rail = ui.rail.orientation();
         assert_eq!(rail, if wide { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal }, "{w}x{h}: bar");
         let buttons = ui.mouse.buttons_area().expect("buttons");
@@ -528,7 +529,8 @@ pub(super) fn special_value_is_locked_until_unlocked() {
 
 /// Started a second time, the application shows the window it has and opens no other.
 pub(super) fn second_start_shows_the_open_window() {
-    let app = adw::Application::builder().application_id("io.github.damirleko.LHubTest").flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
+    let app =
+        adw::Application::builder().application_id("io.github.damirleko.LHubTest").flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
     app.register(gtk::gio::Cancellable::NONE).unwrap();
     assert!(!crate::show_open_window(&app), "nothing open yet");
     let window = adw::ApplicationWindow::builder().application(&app).build();
@@ -753,7 +755,10 @@ pub(super) fn controls_wait_while_the_mouse_is_written() -> Result<(), String> {
     let ui = mouse_ui(LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
     ui.busy.set(true);
     mouse_card::refresh(&ui);
-    let open: Vec<&str> = ["k-rate", "k-dpi-scale", "k-dpi-value", "k-lvl-def", "k-lvl-off", "k-led-mode-sun", "k-led-zone-0", "k-btn-6"].into_iter().filter(|k| mouse_named(&ui, k).is_sensitive()).collect();
+    let open: Vec<&str> = ["k-rate", "k-dpi-scale", "k-dpi-value", "k-lvl-def", "k-lvl-off", "k-led-mode-sun", "k-led-zone-0", "k-btn-6"]
+        .into_iter()
+        .filter(|k| mouse_named(&ui, k).is_sensitive())
+        .collect();
     check(open.is_empty(), format!("i dok zapis traje može se mijenjati: {open:?}"))
 }
 

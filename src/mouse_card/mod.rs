@@ -313,7 +313,8 @@ fn build_content(ui: &Rc<Ui>, m: &Mouse, p: &Profile) -> Controls {
 
     // Profiles 1–5 as circles (column on the left, or a row in a narrow window).
     let circle_info = Rc::new(RefCell::new(Vec::new()));
-    let circles_box = gtk::Box::new(if wide { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal }, if wide { 16 } else { 6 });
+    let circles_box =
+        gtk::Box::new(if wide { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal }, if wide { 16 } else { 6 });
     circles_box.set_widget_name("profiles");
     circles_box.set_valign(gtk::Align::Start);
     let mut circles = Vec::new();
@@ -606,7 +607,11 @@ fn update_banner(ui: &Rc<Ui>) {
     let other = used.is_some_and(|u| u != edit_p);
     match used {
         Some(u) => {
-            let tip = if other { labels::other_profile_note(edit_p, u) } else { format!("Uređuješ profil {}, koji miš sada koristi.", edit_p + 1) };
+            let tip = if other {
+                labels::other_profile_note(edit_p, u)
+            } else {
+                format!("Uređuješ profil {}, koji miš sada koristi.", edit_p + 1)
+            };
             v.uses.set(Some((u, &looks(u))), other, &tip);
         }
         None => v.uses.set(None, true, &format!("Uređuješ profil {}. {}.", edit_p + 1, labels::LIVE_UNKNOWN)),
@@ -622,17 +627,11 @@ fn render_problem(ui: &Rc<Ui>, status: MouseStatus) {
     let body = &ui.mouse.problem.body;
     match status {
         MouseStatus::NotConnected => {
-            body.append(&text_label(
-                "Spoji miš i pritisni F5.",
-                &["warn"],
-            ));
+            body.append(&text_label("Spoji miš i pritisni F5.", &["warn"]));
         }
         MouseStatus::ServiceUnavailable(e) => {
             body.append(&text_label(&format!("Ne mogu razgovarati s mišem. {e}"), &["warn"]));
-            body.append(&text_label(
-                "Pokreni servis u terminalu:",
-                &["dim", "small"],
-            ));
+            body.append(&text_label("Pokreni servis u terminalu:", &["dim", "small"]));
             let cmd = text_label("sudo systemctl enable --now ratbagd", &["cmd"]);
             cmd.set_selectable(true);
             body.append(&cmd);

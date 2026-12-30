@@ -88,19 +88,12 @@ impl FakeG733 {
     /// Requests sent to a feature, as (function, params).
     pub fn calls_to(&self, feature: u16) -> Vec<(u8, Vec<u8>)> {
         let Some(&(_, idx, _)) = self.table.iter().find(|(id, _, _)| *id == feature) else { return vec![] };
-        self.sent
-            .iter()
-            .filter(|m| m[2] == idx)
-            .map(|m| (m[3] >> 4, m[4..].to_vec()))
-            .collect()
+        self.sent.iter().filter(|m| m[2] == idx).map(|m| (m[3] >> 4, m[4..].to_vec())).collect()
     }
 
     /// Root lookups (index 0, function 0) for a feature ID.
     pub fn lookups_of(&self, feature: u16) -> usize {
-        self.sent
-            .iter()
-            .filter(|m| m[2] == 0 && m[3] >> 4 == 0 && m[4] == (feature >> 8) as u8 && m[5] == feature as u8)
-            .count()
+        self.sent.iter().filter(|m| m[2] == 0 && m[3] >> 4 == 0 && m[4] == (feature >> 8) as u8 && m[5] == feature as u8).count()
     }
 
     fn answer(&mut self, m: &[u8]) -> Result<Vec<u8>, u8> {

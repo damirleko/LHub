@@ -67,8 +67,7 @@ fn mic_quiet() {
 fn mic_ui(available: bool, headset: Option<Result<g733::G733State, ReadError>>) -> (Rc<Ui>, gtk::Switch, gtk::Scale) {
     mic_quiet(); // nothing left over from the check before
     headset_card::forget_mic();
-    *FAKE_MIC.lock().unwrap() =
-        FakeMic {
+    *FAKE_MIC.lock().unwrap() = FakeMic {
         status: MicStatus { on: false, present: false, problem: None, threshold: 50, available },
         fail: None,
         calls: Vec::new(),

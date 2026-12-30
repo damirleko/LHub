@@ -7,8 +7,8 @@ use lhub::edit::{self, WriteOp};
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::keys::{self, Captured, Mods};
 use lhub::labels;
-use lhub::onboard::HidppMouse;
 use lhub::mouse::{LedMode, MacroEvent, Mapping};
+use lhub::onboard::HidppMouse;
 
 use common::{read, temp_dir, NOW};
 
@@ -119,9 +119,7 @@ fn captured_combo_is_written_as_macro_and_reads_back() {
     let dir = temp_dir("combo");
     let bus = FakeRatbag::new(sample_g502());
     let base = read(&bus);
-    let Captured::Action(action) = keys::capture(KEY_T + HW, Mods { ctrl: true, shift: true, ..Default::default() }) else {
-        panic!()
-    };
+    let Captured::Action(action) = keys::capture(KEY_T + HW, Mods { ctrl: true, shift: true, ..Default::default() }) else { panic!() };
     let mut e = base.clone();
     e.profiles[0].buttons[6].mapping = action.clone();
     assert!(edit::validate(&base, &e).is_empty(), "{:?}", edit::validate(&base, &e));

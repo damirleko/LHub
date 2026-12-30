@@ -10,21 +10,13 @@ use lhub::watch::{self, Notice};
 
 #[test]
 fn a_frozen_notification_program_is_given_up_on() {
-    let mut bus = Command::new("dbus-daemon")
-        .args(["--session", "--nofork", "--print-address"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("dbus-daemon");
+    let mut bus =
+        Command::new("dbus-daemon").args(["--session", "--nofork", "--print-address"]).stdout(Stdio::piped()).spawn().expect("dbus-daemon");
     let mut address = String::new();
     BufReader::new(bus.stdout.take().unwrap()).read_line(&mut address).unwrap();
     std::env::set_var("DBUS_SESSION_BUS_ADDRESS", address.trim());
     // Owns the name and never answers.
-    let frozen = zbus::blocking::connection::Builder::session()
-        .unwrap()
-        .name("org.freedesktop.Notifications")
-        .unwrap()
-        .build()
-        .unwrap();
+    let frozen = zbus::blocking::connection::Builder::session().unwrap().name("org.freedesktop.Notifications").unwrap().build().unwrap();
 
     let (tx, rx) = mpsc::channel();
     let start = Instant::now();

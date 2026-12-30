@@ -25,10 +25,7 @@ impl PropertyBus for FakeBus {
         if let Some(e) = &self.fail {
             return Err(e.clone());
         }
-        self.objects
-            .get(&(path.to_string(), iface.to_string()))
-            .cloned()
-            .ok_or_else(|| BusError::Call(format!("no object {path}")))
+        self.objects.get(&(path.to_string(), iface.to_string())).cloned().ok_or_else(|| BusError::Call(format!("no object {path}")))
     }
 }
 
@@ -70,13 +67,17 @@ impl FakeBus {
             let mut rpaths = Vec::new();
             for (ri, (dpi, a, d, dis)) in dpis.iter().enumerate() {
                 let rp = format!("{base}/resolution/{dev}/p{pi}/r{ri}");
-                self.put(&rp, "Resolution", props(vec![
-                    ("Index", u(ri as u32)),
-                    ("Resolution", u(*dpi)),
-                    ("IsActive", b(*a)),
-                    ("IsDefault", b(*d)),
-                    ("IsDisabled", b(*dis)),
-                ]));
+                self.put(
+                    &rp,
+                    "Resolution",
+                    props(vec![
+                        ("Index", u(ri as u32)),
+                        ("Resolution", u(*dpi)),
+                        ("IsActive", b(*a)),
+                        ("IsDefault", b(*d)),
+                        ("IsDisabled", b(*dis)),
+                    ]),
+                );
                 rpaths.push(rp);
             }
             let mut bpaths = Vec::new();
@@ -87,12 +88,10 @@ impl FakeBus {
                 st(vec![u(1), u(4)]),
                 st(vec![u(1), u(5)]),
                 st(vec![u(2), u((1 << 30) + 11)]),
-                st(vec![u(4), PropValue::Array(vec![
-                    st(vec![u(1), u(29)]),
-                    st(vec![u(1), u(46)]),
-                    st(vec![u(2), u(46)]),
-                    st(vec![u(2), u(29)]),
-                ])]),
+                st(vec![
+                    u(4),
+                    PropValue::Array(vec![st(vec![u(1), u(29)]), st(vec![u(1), u(46)]), st(vec![u(2), u(46)]), st(vec![u(2), u(29)])]),
+                ]),
                 st(vec![u(3), u(30)]),
                 st(vec![u(0), u(0)]),
             ];
@@ -102,33 +101,40 @@ impl FakeBus {
                 bpaths.push(bp);
             }
             let lp = format!("{base}/led/{dev}/p{pi}/l0");
-            self.put(&lp, "Led", props(vec![
-                ("Index", u(0)),
-                ("Mode", u(3)),
-                ("Color", st(vec![u(0), u(220), u(255)])),
-                ("Brightness", u(255)),
-                ("EffectDuration", u(8000)),
-            ]));
-            self.put(&pp, "Profile", props(vec![
-                ("Index", u(pi as u32)),
-                ("Name", s("")),
-                ("IsActive", b(*active)),
-                ("Disabled", b(false)),
-                ("ReportRate", u(*rate)),
-                ("ReportRates", PropValue::Array(vec![u(125), u(250), u(500), u(1000)])),
-                ("Resolutions", paths(&rpaths)),
-                ("Buttons", paths(&bpaths)),
-                ("Leds", paths(&[lp])),
-            ]));
+            self.put(
+                &lp,
+                "Led",
+                props(vec![
+                    ("Index", u(0)),
+                    ("Mode", u(3)),
+                    ("Color", st(vec![u(0), u(220), u(255)])),
+                    ("Brightness", u(255)),
+                    ("EffectDuration", u(8000)),
+                ]),
+            );
+            self.put(
+                &pp,
+                "Profile",
+                props(vec![
+                    ("Index", u(pi as u32)),
+                    ("Name", s("")),
+                    ("IsActive", b(*active)),
+                    ("Disabled", b(false)),
+                    ("ReportRate", u(*rate)),
+                    ("ReportRates", PropValue::Array(vec![u(125), u(250), u(500), u(1000)])),
+                    ("Resolutions", paths(&rpaths)),
+                    ("Buttons", paths(&bpaths)),
+                    ("Leds", paths(&[lp])),
+                ]),
+            );
             ppaths.push(pp);
         }
         let dp = format!("{base}/device/{dev}");
-        self.put(&dp, "Device", props(vec![
-            ("Name", s(name)),
-            ("Model", s(model)),
-            ("FirmwareVersion", s("")),
-            ("Profiles", paths(&ppaths)),
-        ]));
+        self.put(
+            &dp,
+            "Device",
+            props(vec![("Name", s(name)), ("Model", s(model)), ("FirmwareVersion", s("")), ("Profiles", paths(&ppaths))]),
+        );
         let mut devices = match self.objects.get(&(base.to_string(), format!("{R}Manager"))) {
             Some(m) => match m.get("Devices") {
                 Some(PropValue::Array(a)) => a.clone(),
@@ -298,12 +304,7 @@ fn headset_charging() {
 #[test]
 fn headset_offline_shows_no_invented_value() {
     // This is the real output seen when the G733 is switched off.
-    let fake = FakeHeadsetControl::json(&g733_json(
-        "partial",
-        "BATTERY_UNAVAILABLE",
-        -1,
-        Some("Device is offline or not responding"),
-    ));
+    let fake = FakeHeadsetControl::json(&g733_json("partial", "BATTERY_UNAVAILABLE", -1, Some("Device is offline or not responding")));
     let HeadsetStatus::Ready(h) = headset::read_headset(&fake) else { panic!() };
     assert_eq!(h.battery, Battery::Unavailable("Device is offline or not responding".into()));
     // A bogus level with an "available" status must not be shown either.

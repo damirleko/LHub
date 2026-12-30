@@ -21,9 +21,9 @@ use lhub::fake_g733::FakeG733;
 use lhub::g733::{self, ReadError};
 use lhub::headset::{Battery, Headset, HeadsetStatus};
 use lhub::hidpp::Hidpp;
-use lhub::{edit, labels};
 use lhub::mouse::{Dpi, LedMode, Mapping, MouseStatus};
 use lhub::onboard::Live;
+use lhub::{edit, labels};
 
 use crate::mouse_card::LiveState;
 use crate::{build_ui, confirm_view, headset_card, mouse_card, view, Ui};
@@ -402,10 +402,7 @@ fn headset_window() -> (adw::ApplicationWindow, Rc<Ui>) {
 }
 
 fn with_battery(percent: u8) -> HeadsetStatus {
-    HeadsetStatus::Ready(Headset {
-        capabilities: vec![],
-        battery: Battery::Level { percent, charging: false },
-    })
+    HeadsetStatus::Ready(Headset { capabilities: vec![], battery: Battery::Level { percent, charging: false } })
 }
 
 fn read_off() -> (HeadsetStatus, Result<g733::G733State, ReadError>) {
@@ -452,5 +449,9 @@ fn holes_stay_closed() {
 }
 
 fn check(ok: bool, why: impl Into<String>) -> Result<(), String> {
-    if ok { Ok(()) } else { Err(why.into()) }
+    if ok {
+        Ok(())
+    } else {
+        Err(why.into())
+    }
 }
