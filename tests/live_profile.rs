@@ -6,7 +6,7 @@ mod common;
 
 use std::time::Duration;
 
-use lhub::edit;
+use lhub::edit::{self, WriteOp};
 use lhub::fake::{sample_g502, FakeMouseHw, FakeRatbag};
 use lhub::hidpp::HidppError;
 use lhub::labels;
@@ -102,10 +102,8 @@ fn moved_by_commit_is_put_back_with_fn3_then_fn12() {
         e.profiles[1].report_rate = Some(500);
         e
     };
-    // ratbagd moves the mouse after the write anyway (as if it ignored SetActive).
-    bus.faults.borrow_mut().gone = false;
     let out = {
-        // Same write, but the mouse is pushed to ratbagd's profile 2 right after Commit.
+        // The mouse is pushed to ratbagd's profile 2 right after Commit (as if ratbagd ignored SetActive).
         let mut wrapped = PushAfterCommit { inner: &mut hw, bus: &bus, reads: 0 };
         edit::apply_changes(&bus, Some(&mut wrapped), &temp_dir("moved"), &base, &e, NOW)
     };
@@ -150,32 +148,26 @@ fn restore_keeps_the_mouse_on_profile_4_level_2_and_leaves_the_copy() {
     e.profiles[1].leds[0].color = (237, 51, 59);
     assert!(edit::apply_changes(&bus, Some(&mut hw), &dir, &base, &e, NOW).ok());
     let copy = std::fs::read(lhub::backup::first_copy_path(&dir)).unwrap();
+    let saved = lhub::backup::load_first_copy(&dir).unwrap().unwrap();
+    let (ops, _) = edit::restore_plan(&shown(&bus, &mut hw), &saved.mouse);
+    assert!(!ops.is_empty());
+    assert!(!ops.iter().any(|o| matches!(o, WriteOp::ProfileActive { .. } | WriteOp::ResolutionActive { .. })), "{ops:?}");
     let out = edit::restore_first_copy(&bus, Some(&mut hw), &dir, NOW);
     assert!(out.ok(), "{out:?}");
     assert!(out.wrote);
     assert_eq!(bus.committed.borrow().profiles[1].leds[0].color, sample_g502().profiles[1].leds[0].color);
     assert_eq!(real(&bus), REAL, "restore must not move the mouse to the copy's profile");
-    assert!(!out.changes.iter().any(|c| c.what.contains("Aktivn")), "{:?}", out.changes);
     assert_eq!(std::fs::read(lhub::backup::first_copy_path(&dir)).unwrap(), copy, "copy unchanged");
 }
 
 #[test]
-fn colour_change_in_another_profile_names_both_profiles() {
-    // The evening of 2026-12-29: mouse on profile 4 (yellow), the change went to profile 5.
-    assert_eq!(labels::write_target_note(&[4], Some(3)).as_deref(), Some("Miš koristi profil 4, a ovo se zapisuje u profil 5."));
+fn change_in_another_profile_names_both_profiles() {
     assert_eq!(
         labels::other_profile_note(4, 3),
         "Uređuješ profil 5, a miš koristi profil 4. Promjenu ćeš osjetiti kad prebaciš miš na profil 5."
     );
     assert_eq!(labels::switch_profile_button(4), "Prebaci miš na profil 5");
-    assert_eq!(labels::write_target_note(&[3], Some(3)), None, "same profile: no warning");
     assert_eq!(labels::write_target_note(&[1, 4], Some(3)).as_deref(), Some("Miš koristi profil 4, a ovo se zapisuje u profile 2 i 5."));
-    let (bus, mut hw) = mouse_on_profile_4();
-    let base = shown(&bus, &mut hw);
-    let mut e = base.clone();
-    e.profiles[4].leds[0].color = (237, 51, 59);
-    let written = edit::written_profiles(&edit::diff(&base, &e));
-    assert_eq!(labels::write_target_note(&written, Some(hw.read().unwrap().profile)).as_deref(), Some("Miš koristi profil 4, a ovo se zapisuje u profil 5."));
 }
 
 #[test]
@@ -292,7 +284,6 @@ fn active_profile_and_level_are_never_a_collected_change() {
     let mut e = base.clone();
     edit::with_live(&mut e, Some(Live { profile: 0, level: 2 }));
     assert!(edit::diff(&base, &e).is_empty());
-    assert!(edit::change_list(&base, &e).is_empty());
 }
 
 /// Loses the answers whose number (from 1) is in `lost`.

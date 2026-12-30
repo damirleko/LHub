@@ -237,11 +237,6 @@ pub fn changes_word_acc(n: usize) -> &'static str {
     }
 }
 
-/// Heading of the mouse confirmation dialog, e.g. "Zapisati 1 promjenu na miš?".
-pub fn write_question(n: usize) -> String {
-    format!("Zapisati {n} {} na miš?", changes_word_acc(n))
-}
-
 /// One-line success message after a mouse write or after "Vrati prvu kopiju".
 pub fn mouse_done(restoring: bool) -> &'static str {
     if restoring {
@@ -282,11 +277,7 @@ pub fn headset_success(restoring: bool, done: &[String], first_copy_created: boo
     t
 }
 
-/// Note under the "Tipke" card when a button sends a keyboard key or combination.
-/// The card always keeps room for it, so it never moves the layout.
-pub const KEY_NOTE: &str = "Tipkovnica se šalje kao kratki makro (Piper 1076). Nakon zapisivanja isprobaj tipku.";
-
-/// Whether the note above applies to these buttons.
+/// Whether one of these buttons sends a keyboard key or combination (its tooltip says how).
 pub fn needs_key_note(buttons: &[crate::mouse::Button]) -> bool {
     buttons.iter().any(|b| match &b.mapping {
         Mapping::Key(_) => true,

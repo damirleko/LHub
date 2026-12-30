@@ -35,8 +35,6 @@ pub struct Faults {
     pub write_fails: bool,
     /// `Set` of this property name fails.
     pub fail_set: Option<String>,
-    /// Every call fails as if ratbagd had stopped.
-    pub gone: bool,
 }
 
 pub struct FakeRatbag {
@@ -247,20 +245,9 @@ fn props(items: Vec<(&str, PropValue)>) -> Props {
     items.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
 }
 
-impl FakeRatbag {
-    fn check_gone(&self) -> Result<(), BusError> {
-        if self.faults.borrow().gone {
-            Err(BusError::ServiceMissing)
-        } else {
-            Ok(())
-        }
-    }
-}
-
 impl PropertyBus for FakeRatbag {
     fn get_all(&self, path: &str, iface: &str) -> Result<Props, BusError> {
         self.log.borrow_mut().push(format!("GetAll {path} {iface}"));
-        self.check_gone()?;
         let m = self.working.borrow();
         if path == RATBAG_ROOT {
             return Ok(props(vec![("Devices", PropValue::Array(vec![PropValue::Path(m.path.clone())]))]));
@@ -374,7 +361,6 @@ impl RatbagBus for FakeRatbag {
 
     fn call_u32(&self, path: &str, iface: &str, method: &str) -> Result<u32, BusError> {
         self.log.borrow_mut().push(format!("Call {path} {method}"));
-        self.check_gone()?;
         if method == "Commit" {
             // Like ratbagd 0.18: answer 0 right away; the write happens afterwards.
             if !self.dirty.borrow().is_empty() {
@@ -392,7 +378,6 @@ impl RatbagBus for FakeRatbag {
 
 impl FakeRatbag {
     fn set_inner(&self, path: &str, _iface: &str, name: &str, value: PropValue) -> Result<(), BusError> {
-        self.check_gone()?;
         let faults = self.faults.borrow().clone();
         if faults.fail_set.as_deref() == Some(name) {
             return Err(BusError::Call(format!("org.freedesktop.DBus.Error.InvalidArgs: {name}")));

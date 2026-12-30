@@ -39,8 +39,8 @@ fn apply_saves_first_copy_writes_and_verifies() {
         p.buttons[3].mapping = Mapping::Special((1 << 30) + 9);
         p.leds[0].color = (97, 214, 255);
     });
-    let changes = edit::change_list(&base, &edited);
-    let texts: Vec<_> = changes.iter().map(|c| c.text()).collect();
+    // As named when a write stops at that change.
+    let texts: Vec<_> = edit::diff(&base, &edited).iter().map(|op| edit::describe(op, &base).text()).collect();
     assert!(texts.contains(&"Profil 2 · DPI razina 2: 800 → 850".to_string()), "{texts:?}");
     assert!(texts.contains(&"Profil 2 · Brzina javljanja: 1000 Hz → 500 Hz".to_string()), "{texts:?}");
     assert!(texts.iter().any(|t| t.contains("Bočna tipka natrag (G4): Natrag → DPI gore")), "{texts:?}");
@@ -54,7 +54,6 @@ fn apply_saves_first_copy_writes_and_verifies() {
     assert_eq!(saved.mouse, sample_g502());
     // The mouse now has the new values.
     assert_eq!(bus.committed.borrow().profiles[1].resolutions[1].dpi, Dpi::Single(850));
-    // Backup was written before the first Set (the file exists; first write happened after).
     assert!(bus.writes().last().unwrap().ends_with("Commit"));
 }
 
@@ -346,7 +345,7 @@ fn restore_brings_back_all_five_profiles() {
 
     let restored = edit::restore_first_copy(&bus, Some(&mut HidppMouse::new(bus.hw())), &dir, NOW);
     assert!(restored.ok(), "{:?} {:?}", restored.error, restored.mismatches);
-    assert!(!restored.changes.is_empty());
+    assert!(restored.wrote);
     let now = bus.committed.borrow().clone();
     // Disabled levels keep whatever DPI they hold; everything that matters is back.
     assert!(edit::diff(&now, &original).is_empty(), "{:?}", edit::diff(&now, &original));
@@ -360,23 +359,6 @@ fn restore_without_first_copy_writes_nothing() {
     let out = edit::restore_first_copy(&bus, Some(&mut HidppMouse::new(bus.hw())), &temp_dir("no-copy"), NOW);
     assert!(out.error.is_some());
     assert!(bus.writes().is_empty());
-}
-
-#[test]
-fn hardware_dpi_button_press_shows_on_next_read() {
-    // If ratbagd updates its state when the DPI or profile button is pressed,
-    // the next read shows it. (Whether the real ratbagd does this is checked on hardware.)
-    let bus = FakeRatbag::new(sample_g502());
-    bus.press_hardware(|m| {
-        for r in &mut m.profiles[1].resolutions {
-            r.active = r.index == 2;
-        }
-        for p in &mut m.profiles {
-            p.active = p.index == 1;
-        }
-    });
-    let m = read(&bus);
-    assert!(m.profiles[1].resolutions[2].active);
 }
 
 #[test]

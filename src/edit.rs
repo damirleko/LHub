@@ -10,7 +10,7 @@
 //! every write: just before Commit ratbagd is told what the mouse really uses (SetActive), and
 //! afterwards the mouse is read again and put back with fn 3, then fn 12, if it moved.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use crate::art::{self, hex};
@@ -341,43 +341,6 @@ pub fn describe(op: &WriteOp, from: &Mouse) -> ChangeLine {
         ),
     };
     ChangeLine { profile, what, old, new }
-}
-
-/// The "staro → novo" list for the confirmation dialog.
-pub fn change_list(from: &Mouse, to: &Mouse) -> Vec<ChangeLine> {
-    change_lines(from, to, &diff(from, to))
-}
-
-/// The lines for `ops` (going from `from` to `to`). Changing or switching off a level whose
-/// value is not on libratbag's list says that this value cannot come back.
-pub fn change_lines(from: &Mouse, to: &Mouse, ops: &[WriteOp]) -> Vec<ChangeLine> {
-    ops.iter()
-        .map(|op| {
-            let mut line = describe(op, from);
-            if let WriteOp::ResolutionDpi { res, .. } | WriteOp::ResolutionEnabled { res, enabled: false, .. } = op {
-                let old = from
-                    .profiles
-                    .iter()
-                    .find(|p| p.index == op.profile())
-                    .and_then(|p| p.resolutions.iter().find(|r| r.index == *res));
-                if let Some(r) = old.filter(|r| !r.disabled && crate::levels::is_special(r)) {
-                    line.new = format!("{}. {}", line.new, crate::levels::lost_note(&r.dpi.label()));
-                }
-            }
-            // The new active/default level shows the value it will have, not the old one.
-            if let WriteOp::ResolutionDefault { res, .. } | WriteOp::ResolutionActive { res, .. } = op {
-                let r = to
-                    .profiles
-                    .iter()
-                    .find(|p| p.index == op.profile())
-                    .and_then(|p| p.resolutions.iter().find(|r| r.index == *res));
-                if let Some(r) = r {
-                    line.new = format!("razina {} ({})", res + 1, r.dpi.label());
-                }
-            }
-            line
-        })
-        .collect()
 }
 
 /// LED modes where the mouse reports a usable brightness. In "Stalno" and "Isključeno" the
@@ -823,15 +786,12 @@ fn write_keeping_live(
 /// What happened when changes were written or restored.
 #[derive(Debug, Clone, Default)]
 pub struct Outcome {
-    /// The changes that were attempted ("staro → novo").
-    pub changes: Vec<ChangeLine>,
     /// A problem that stopped the run (nothing or only part was written).
     pub error: Option<String>,
     /// Differences between what should be on the mouse and what it reports after writing.
     pub mismatches: Vec<String>,
     /// True when any write was sent to the mouse.
     pub wrote: bool,
-    pub first_copy: Option<PathBuf>,
     pub first_copy_created: bool,
     /// The mouse as read back after writing.
     pub readback: Option<Mouse>,
@@ -934,7 +894,6 @@ pub fn apply_changes(
 ) -> Outcome {
     let mut out = Outcome::default();
     let ops = diff(base, edited);
-    out.changes = ops.iter().map(|op| describe(op, base)).collect();
     if ops.is_empty() {
         out.error = Some("Nema promjena za zapisivanje.".into());
         return out;
@@ -968,10 +927,7 @@ pub fn apply_changes(
     };
     // The first backup must exist and be readable before the first write.
     match backup::ensure_first_copy(backup_dir, &fresh) {
-        Ok((path, created)) => {
-            out.first_copy = Some(path);
-            out.first_copy_created = created;
-        }
+        Ok(created) => out.first_copy_created = created,
         Err(e) => {
             out.error = Some(format!("Kopija postojećih postavki nije spremljena, pa ništa nije zapisano na miš.\n{e}"));
             return out;
@@ -996,7 +952,6 @@ pub fn restore_first_copy(bus: &dyn RatbagBus, live: Option<&mut dyn LiveMouse>,
             return out;
         }
     };
-    out.first_copy = Some(backup::first_copy_path(backup_dir));
     let fresh = match read_clean(bus) {
         Ok(m) => m,
         Err(e) => {
@@ -1029,7 +984,6 @@ pub fn restore_first_copy(bus: &dyn RatbagBus, live: Option<&mut dyn LiveMouse>,
     }
     let (ops, not_restored) = restore_plan(&fresh, &saved.mouse);
     out.not_restored = not_restored;
-    out.changes = ops.iter().map(|op| describe(op, &fresh)).collect();
     if ops.is_empty() {
         out.readback = Some(fresh);
         return out;

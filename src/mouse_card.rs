@@ -2467,13 +2467,6 @@ pub fn on_restore(ui: &Rc<Ui>) {
     });
 }
 
-/// The test hook for `--demo-potvrda` text checks.
-#[cfg(test)]
-pub fn confirmation_body(ui: &Rc<Ui>) -> Option<String> {
-    let (Some(base), Some(edited)) = (ui.base.borrow().clone(), ui.edited.borrow().clone()) else { return None };
-    labels::write_target_note(&edit::written_profiles(&edit::diff(&base, &edited)), ui.live.borrow().live().map(|l| l.profile))
-}
-
 /// The mouse's own interface when it could not be opened: every use says why.
 struct Unopened(onboard::LiveError);
 

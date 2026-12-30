@@ -3,6 +3,7 @@
 
 mod common;
 
+use lhub::confirm;
 use lhub::edit::{self, Timing, WriteOp};
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::keys;
@@ -158,7 +159,7 @@ fn stopped_write_is_not_stored_by_the_next_one() {
     let base = read(&bus);
     let mut e = base.clone();
     e.profiles[2].resolutions[0].dpi = Dpi::Single(2000);
-    let shown = edit::change_list(&base, &e).len();
+    let shown = confirm::write_sheet(&base, &e, Some(3)).rows().count();
     let before = bus.committed.borrow().clone();
     assert!(edit::apply_changes(&bus, Some(&mut hw), &dir, &base, &e, Timing::TEST).ok());
     let stored = edit::diff(&before, &bus.committed.borrow());

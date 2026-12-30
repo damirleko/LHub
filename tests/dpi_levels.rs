@@ -2,11 +2,12 @@
 
 mod common;
 
+use lhub::confirm;
 use lhub::edit;
 use lhub::fake::{sample_g502, FakeRatbag};
 use lhub::levels;
 use lhub::mouse::{self, Dpi, Mouse};
-use lhub::onboard::{self, HidppMouse};
+use lhub::onboard::{self, HidppMouse, Live};
 
 use common::{read, temp_dir, NOW};
 
@@ -18,14 +19,10 @@ fn active(m: &Mouse) -> Vec<u32> {
 }
 
 #[test]
-fn click_on_disabled_level_only_opens_it() {
+fn unchanged_mouse_writes_nothing() {
     let bus = FakeRatbag::new(sample_g502());
     let base = read(&bus);
     let e = base.clone();
-    assert!(e.profiles[P2].resolutions[4].disabled);
-    assert_eq!(levels::click(&e.profiles[P2], 4), Some(4));
-    assert_eq!(active(&e), vec![1], "active level must stay Razina 2");
-    assert_eq!(e, base, "nothing changes");
     assert!(edit::diff(&base, &e).is_empty());
     let out = edit::apply_changes(&bus, Some(&mut HidppMouse::new(bus.hw())), &temp_dir("lv-off"), &base, &e, NOW);
     assert!(!out.wrote);
@@ -33,20 +30,9 @@ fn click_on_disabled_level_only_opens_it() {
 }
 
 #[test]
-fn click_on_enabled_level_only_opens_it() {
-    let bus = FakeRatbag::new(sample_g502());
-    let base = read(&bus);
-    let e = base.clone();
-    assert_eq!(levels::click(&e.profiles[P2], 3), Some(3));
-    assert_eq!(active(&e), vec![1], "opening a level must not make it active");
-    assert!(edit::diff(&base, &e).is_empty());
-}
-
-#[test]
 fn level_can_be_edited_without_becoming_active() {
     let base = read(&FakeRatbag::new(sample_g502()));
     let mut e = base.clone();
-    levels::click(&e.profiles[P2], 3);
     e.profiles[P2].resolutions[3].dpi = mouse::Dpi::Single(2500);
     assert_eq!(active(&e), vec![1]);
     let ops = edit::diff(&base, &e);
@@ -62,7 +48,7 @@ fn set_as_active_button_switches_the_mouse_at_once() {
     let base = read(&bus);
     let mut e = base.clone();
     assert_eq!(levels::activate_blocked(&e.profiles[P2].resolutions[3]), None);
-    levels::make_active(&mut e.profiles[P2], 3).unwrap();
+    edit::with_live(&mut e, Some(Live { profile: 1, level: 3 }));
     assert!(edit::diff(&base, &e).is_empty(), "not a change for Primijeni");
     let mut hw = HidppMouse::new(bus.hw());
     let now = onboard::switch_level(&mut hw, 1, 3).expect("switches");
@@ -74,12 +60,9 @@ fn set_as_active_button_switches_the_mouse_at_once() {
 #[test]
 fn disabled_or_already_active_level_cannot_be_set_active() {
     let base = read(&FakeRatbag::new(sample_g502()));
-    let mut e = base.clone();
-    let p = &mut e.profiles[P2];
+    let p = &base.profiles[P2];
     assert!(levels::activate_blocked(&p.resolutions[1]).is_some(), "already active");
     assert!(levels::activate_blocked(&p.resolutions[4]).is_some(), "disabled");
-    assert!(levels::make_active(p, 4).is_err());
-    assert_eq!(e, base);
 }
 
 /// The confirmation shows the new value of the level that becomes default. The active
@@ -88,23 +71,13 @@ fn disabled_or_already_active_level_cannot_be_set_active() {
 fn confirmation_shows_new_value_of_new_default_level() {
     let base = read(&FakeRatbag::new(sample_g502()));
     let mut e = base.clone();
+    edit::with_live(&mut e, Some(Live { profile: 1, level: 3 }));
     let p = &mut e.profiles[P2];
     p.resolutions[3].dpi = mouse::Dpi::Single(2500);
-    levels::make_active(p, 3).unwrap();
     levels::make_default(p, 3).unwrap();
-    let texts: Vec<String> = edit::change_list(&base, &e).iter().map(|c| c.text()).collect();
-    assert!(texts.contains(&"Profil 2 · DPI razina 4: 2400 → 2500".to_string()), "{texts:?}");
-    assert!(!texts.iter().any(|t| t.contains("Aktivna")), "{texts:?}");
-    assert!(texts.contains(&"Profil 2 · Zadana DPI razina: razina 3 (1600) → razina 4 (2500)".to_string()), "{texts:?}");
-    assert!(!texts.iter().any(|t| t.contains("(2400)")), "{texts:?}");
-}
-
-#[test]
-fn unknown_level_click_does_nothing() {
-    let m = sample_g502();
-    let before = m.clone();
-    assert_eq!(levels::click(&m.profiles[P2], 9), None);
-    assert_eq!(m, before);
+    let sheet = confirm::write_sheet(&base, &e, Some(1));
+    assert!(sheet.groups.iter().all(|g| g.profile == Some(1)));
+    assert_eq!(sheet.sentences(), ["Razina 4: iz 2400 DPI u 2500 DPI", "Zadana razina: iz razina 3 (1600 DPI) u razina 4 (2500 DPI)"]);
 }
 
 #[test]
@@ -144,10 +117,10 @@ fn default_moves_by_switching_it_on_elsewhere() {
 fn disabled_level_can_be_switched_on_and_then_made_active() {
     let mut m = sample_g502();
     let p = &mut m.profiles[P2];
-    assert!(levels::make_active(p, 4).is_err(), "still disabled");
+    assert!(levels::activate_blocked(&p.resolutions[4]).is_some(), "still disabled");
     levels::set_enabled(p, 4, true).unwrap();
-    levels::make_active(p, 4).unwrap();
-    assert!(p.resolutions[4].active && !p.resolutions[4].disabled);
+    assert!(!p.resolutions[4].disabled);
+    assert_eq!(levels::activate_blocked(&p.resolutions[4]), None);
 }
 
 #[test]

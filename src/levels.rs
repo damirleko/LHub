@@ -19,12 +19,6 @@ pub fn tags(r: &Resolution) -> Vec<&'static str> {
     v
 }
 
-/// Click on a level tile: only opens the level for editing (enabled or not). The active level
-/// never changes here; that is `make_active` ("Postavi kao aktivnu"). Returns the level to open.
-pub fn click(p: &Profile, index: u32) -> Option<u32> {
-    p.resolutions.iter().any(|r| r.index == index).then_some(index)
-}
-
 /// Why "Postavi kao aktivnu" cannot be used on this level (`None` = it can).
 pub fn activate_blocked(r: &Resolution) -> Option<&'static str> {
     if r.active {
@@ -34,18 +28,6 @@ pub fn activate_blocked(r: &Resolution) -> Option<&'static str> {
     } else {
         None
     }
-}
-
-/// "Postavi kao aktivnu": makes an enabled level the active one.
-pub fn make_active(p: &mut Profile, index: u32) -> Result<(), &'static str> {
-    let r = p.resolutions.iter().find(|r| r.index == index).ok_or("Nema te razine.")?;
-    if r.disabled {
-        return Err("Isključena razina ne može biti aktivna. Prvo je uključi.");
-    }
-    for x in &mut p.resolutions {
-        x.active = x.index == index;
-    }
-    Ok(())
 }
 
 /// Why the "Uključena" switch cannot be turned off for this level (`None` = it can).
@@ -134,11 +116,6 @@ pub fn is_special(r: &Resolution) -> bool {
 /// Tooltip of a special value.
 pub fn special_tip(value: &str) -> String {
     format!("{value} je posebna vrijednost. Ako je promijeniš, više je nećeš moći vratiti.")
-}
-
-/// Added to a confirmation line that loses a special value.
-pub fn lost_note(value: &str) -> String {
-    format!("Vrijednost {value} se poslije ne može vratiti.")
 }
 
 /// Values a level can be set to: the ones the mouse offers plus the value it had when read

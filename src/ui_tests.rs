@@ -14,6 +14,7 @@ use adw::prelude::*;
 use gtk::{gdk, glib};
 
 use lhub::art::{self, Look};
+use lhub::confirm;
 use lhub::fake::{g502_supported_dpi, sample_g502, FakeRatbag};
 use lhub::fake_g733::FakeG733;
 use lhub::g733::{self, ReadError};
@@ -491,7 +492,13 @@ fn colour_in_another_profile_names_both() {
     mouse_card::update_actions(&ui);
     assert!(ui.mouse.banner_visible(), "banner over the whole Miš tab");
     assert!(ui.mouse.banner_text().starts_with("Uređuješ profil 5, a miš koristi profil 4."));
-    assert_eq!(mouse_card::confirmation_body(&ui).as_deref(), Some("Miš koristi profil 4, a ovo se zapisuje u profil 5."));
+    assert_eq!(write_sheet(&ui).warning.as_deref(), Some("Miš koristi profil 4, a ovo se zapisuje u profil 5."));
+}
+
+/// What "Primijeni" would ask for now.
+fn write_sheet(ui: &Rc<Ui>) -> confirm::Sheet {
+    let used = ui.live.borrow().live().map(|l| l.profile);
+    confirm::write_sheet(ui.base.borrow().as_ref().unwrap(), ui.edited.borrow().as_ref().unwrap(), used)
 }
 
 /// The mouse cannot be read directly: say so, mark no level and no profile as in use.
@@ -1977,8 +1984,8 @@ fn special_value_is_locked_until_unlocked() {
     mouse_card::press_and_drag_dpi(&ui, x, x + 40.0);
     let v = dot(&ui, 1).unwrap().0;
     assert_ne!(v, 2950, "unlocked dot moves");
-    let lines: Vec<String> = edit::change_list(ui.base.borrow().as_ref().unwrap(), ui.edited.borrow().as_ref().unwrap()).iter().map(|c| c.text()).collect();
-    assert!(lines.iter().any(|l| l.contains(&format!("2950 → {v}. Vrijednost 2950 se poslije ne može vratiti."))), "{lines:?}");
+    let lines = write_sheet(&ui).sentences();
+    assert!(lines.contains(&format!("Razina 2: iz 2950 DPI u {v} DPI. Nema povratka na 2950")), "{lines:?}");
     // Discard: locked again.
     mouse_card::on_discard(&ui);
     settle(50);

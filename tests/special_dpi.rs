@@ -3,6 +3,7 @@
 
 mod common;
 
+use lhub::confirm;
 use lhub::edit;
 use lhub::fake::{g502_supported_dpi, sample_g502, FakeRatbag};
 use lhub::labels;
@@ -12,9 +13,11 @@ use lhub::mouse::{self, Dpi, Mouse, PropValue, RatbagBus};
 
 use common::{read, temp_dir, NOW};
 
-
-fn texts(from: &Mouse, to: &Mouse) -> Vec<String> {
-    edit::change_list(from, to).iter().map(|c| c.text()).collect()
+/// What the confirmation says for each change (`profile` = the only one written, from 0).
+fn texts(from: &Mouse, to: &Mouse, profile: u32) -> Vec<String> {
+    let sheet = confirm::write_sheet(from, to, None);
+    assert!(sheet.groups.iter().all(|g| g.profile == Some(profile)), "{:?}", sheet.groups);
+    sheet.sentences()
 }
 
 /// Like ratbagd, the fake refuses a value that is not on the list, and nothing changes.
@@ -53,12 +56,11 @@ fn confirmation_says_the_value_is_lost() {
     let base = sample_g502();
     let mut e = base.clone();
     e.profiles[3].resolutions[1].dpi = Dpi::Single(3000);
-    let t = texts(&base, &e);
-    assert_eq!(t, ["Profil 4 · DPI razina 2: 2950 → 3000. Vrijednost 2950 se poslije ne može vratiti."]);
+    assert_eq!(texts(&base, &e, 3), ["Razina 2: iz 2950 DPI u 3000 DPI. Nema povratka na 2950"]);
     // A listed value says nothing of the sort.
     let mut e = base.clone();
     e.profiles[1].resolutions[3].dpi = Dpi::Single(2500);
-    assert!(!texts(&base, &e)[0].contains("ne može vratiti"));
+    assert_eq!(texts(&base, &e, 1), ["Razina 4: iz 2400 DPI u 2500 DPI"]);
 }
 
 /// Switching such a level off loses it too.
@@ -67,12 +69,11 @@ fn switching_off_a_special_level_says_it_is_lost() {
     let base = sample_g502();
     let mut e = base.clone();
     levels::set_enabled(&mut e.profiles[3], 1, false).unwrap();
-    let t = texts(&base, &e);
-    assert!(t.iter().any(|l| l.contains("DPI razina 2") && l.contains("Vrijednost 2950 se poslije ne može vratiti.")), "{t:?}");
+    assert_eq!(texts(&base, &e, 3), ["Razina 2: iz uključeno u isključeno. Nema povratka na 2950"]);
     // An ordinary level: no warning.
     let mut e = base.clone();
     levels::set_enabled(&mut e.profiles[1], 3, false).unwrap();
-    assert!(!texts(&base, &e).iter().any(|l| l.contains("ne može vratiti")));
+    assert_eq!(texts(&base, &e, 1), ["Razina 4: iz uključeno u isključeno"]);
 }
 
 /// The first copy has 2950; everything else is restored, 2950 is named and 3000
@@ -138,5 +139,5 @@ fn zones_are_named_logo_and_dashes() {
     let base = sample_g502();
     let mut e = base.clone();
     e.profiles[1].leds[0].color = (255, 0, 0);
-    assert!(texts(&base, &e)[0].contains("Logo"), "{:?}", texts(&base, &e));
+    assert!(texts(&base, &e, 1)[0].starts_with("Logo: "), "{:?}", texts(&base, &e, 1));
 }
