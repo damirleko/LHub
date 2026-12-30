@@ -156,16 +156,16 @@ popover label, popover button { font-size: 13px; }
 
 .levelbox { border-radius: 12px; background: rgba(0, 0, 0, 0.19); padding: 12px 14px; }
 
-.mis switch {
+.mis switch, .hs switch {
   background: rgba(255, 255, 255, 0.165);
   background-image: none;
   border: none;
   box-shadow: none;
 }
-.mis switch:checked { background: #61D6FF; }
-.mis switch slider { background: #F1F1EC; box-shadow: none; border: none; }
-.mis switch:checked slider { background: #08090a; }
-.mis switch:disabled { opacity: 0.4; }
+.mis switch:checked, .hs switch:checked { background: #61D6FF; }
+.mis switch slider, .hs switch slider { background: #F1F1EC; box-shadow: none; border: none; }
+.mis switch:checked slider, .hs switch:checked slider { background: #08090a; }
+.mis switch:disabled, .hs switch:disabled { opacity: 0.4; }
 
 .mis dropdown > button {
   min-height: 36px;
@@ -251,6 +251,7 @@ button.railb:checked { background: #61D6FF; color: #08090a; }
 .shell colordialogbutton > button:focus-visible,
 .shell spinbutton:focus-within,
 .shell scale:focus-visible,
+.shell switch:focus-visible,
 .dpiscale:focus-visible {
   outline: 2px solid #61D6FF;
   outline-offset: 2px;

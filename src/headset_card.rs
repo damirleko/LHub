@@ -1,7 +1,8 @@
 //! The "Slušalice" tab (step 4f look, izgled/slusalice.png): the G733 drawing in its lighting
 //! colours, tiles for the strips, the logo and auto power-off on the right, the sidetone at the
 //! microphone, the equalizer presets and the 10-band equalizer below. Battery from
-//! headsetcontrol, everything else over HID++ 2.0.
+//! headsetcontrol, everything else over HID++ 2.0. "Čisti mikrofon" under the sidetone is a
+//! PipeWire filter on the computer (`lhub::mic`), so it works with the headset off too.
 //!
 //! Everything shown is read from the headset. A switched-off headset is grey with its controls
 //! off and no battery value. Sliders write when released; every write is read back and compared
@@ -25,6 +26,7 @@ use lhub::g733::{
 };
 use lhub::headset::{self as hc, Battery, HeadsetStatus, SystemRunner};
 use lhub::labels;
+use lhub::mic::{self, MicPaths, MicStatus};
 
 use crate::svg::{self, set_tip};
 use crate::view;
@@ -120,9 +122,11 @@ pub fn hold_sending(ui: &Ui, changes: Vec<Change>) {
     SENDING.with(|s| *s.borrow_mut() = changes);
 }
 
-/// Something still waits to be sent.
+/// Something still waits to be sent, or the clean microphone is being changed.
 pub fn waiting() -> bool {
-    QUEUE.with(|q| !q.borrow().is_empty()) || RESTORE.with(|r| r.borrow().is_some())
+    QUEUE.with(|q| !q.borrow().is_empty())
+        || RESTORE.with(|r| r.borrow().is_some())
+        || MIC.with(|m| m.borrow().running.is_some_and(|op| op != MicOp::Read))
 }
 
 /// Tests never send anything: what would be sent is only noted. True when noted.
@@ -244,6 +248,7 @@ pub fn poll_with(ui: &Rc<Ui>, reader: Reader) -> bool {
 
 /// Reads battery (headsetcontrol) and the G733 state (HID++, read functions only).
 pub fn reload(ui: &Rc<Ui>) {
+    mic_run(ui, MicOp::Read);
     if ui.headset_busy.replace(true) {
         return;
     }
@@ -596,7 +601,7 @@ fn render_cards(ui: &Rc<Ui>) {
     drawing.set(art::headset_svg(if on { shown.as_ref() } else { None }));
 
     let mut tiles_right: Vec<(gtk::Widget, Option<(f64, f64)>)> = Vec::new();
-    let mut mic: Option<gtk::Widget> = None;
+    let mut sidetone: Option<gtk::Widget> = None;
     if let Some(s) = &shown {
         for z in sorted_zones(s) {
             let anchor = if g733::zone_name(&z) == "Trake" { (905.0, 1125.0) } else { (1195.0, 1320.0) };
@@ -607,14 +612,20 @@ fn render_cards(ui: &Rc<Ui>) {
         if let Some(t) = timer_tile(ui, s, &mut up) {
             tiles_right.push((t.upcast(), None));
         }
-        mic = mic_tile(ui, s, &mut up).map(|t| t.upcast());
+        sidetone = mic_tile(ui, s, &mut up).map(|t| t.upcast());
     }
+    // At the microphone: the sidetone and under it the clean microphone.
+    let mic = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    if let Some(t) = &sidetone {
+        mic.append(t);
+    }
+    mic.append(&clean_mic_tile(ui));
 
     let stage_area = gtk::DrawingArea::new();
     if wide {
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         top.set_vexpand(true);
-        let stage = build_stage(&stage_area, drawing.clone(), &tiles_right, mic.as_ref(), !on);
+        let stage = build_stage(&stage_area, drawing.clone(), &tiles_right, (&mic, sidetone.as_ref()), !on);
         // The battery in the top right corner, over the stage (as in the picture).
         stage.add_overlay(&battery);
         top.append(&stage);
@@ -637,10 +648,7 @@ fn render_cards(ui: &Rc<Ui>) {
             t.set_size_request(-1, -1);
             list.append(t);
         }
-        if let Some(m) = &mic {
-            m.set_size_request(-1, -1);
-            list.append(m);
-        }
+        list.append(&mic);
         body.append(&list);
     }
     {
@@ -681,6 +689,10 @@ fn render_cards(ui: &Rc<Ui>) {
 
 /// Every control under `w` is switched off (the page itself keeps scrolling).
 fn set_insensitive_controls(w: &gtk::Widget) {
+    // The clean microphone does not need the headset to be on.
+    if w.widget_name() == CLEAN_MIC {
+        return;
+    }
     if w.is::<gtk::Button>() || w.is::<gtk::Scale>() || w.is::<gtk::ColorDialogButton>() {
         w.set_sensitive(false);
         return;
@@ -708,12 +720,13 @@ const RIGHT_Y: [f64; 3] = [0.35, 0.59, 0.83];
 const MIC_Y: f64 = 0.78;
 const MIC_ANCHOR: (f64, f64) = (110.0, 1600.0);
 
-/// The headset drawing with the tiles right and the sidetone left, and lines to the parts.
+/// The headset drawing with the tiles right and the microphone's left, and lines to the parts.
+/// `mic`: the left column and the sidetone tile in it that the line starts from.
 fn build_stage(
     area: &gtk::DrawingArea,
     drawing: Rc<svg::Drawing>,
     right: &[(gtk::Widget, Option<(f64, f64)>)],
-    mic: Option<&gtk::Widget>,
+    (column, sidetone): (&gtk::Box, Option<&gtk::Widget>),
     grey: bool,
 ) -> gtk::Overlay {
     let (hw, hh) = art::HEADSET_SIZE;
@@ -736,15 +749,19 @@ fn build_stage(
             lines.push((true, i, *a));
         }
     }
-    if let Some(m) = mic {
-        m.set_size_request(MIC_W as i32, -1);
-        o.add_overlay(m);
-        placed.push((m.clone(), false, 0));
+    column.set_size_request(MIC_W as i32, -1);
+    o.add_overlay(column);
+    placed.push((column.clone().upcast(), false, 0));
+    let sidetone = sidetone.cloned();
+    if sidetone.is_some() {
         lines.push((false, 0, MIC_ANCHOR));
     }
     // Centre of each right tile as placed (pushed apart when they would touch).
     let centres: Rc<RefCell<Vec<f64>>> = Rc::default();
     let c2 = centres.clone();
+    // Where the line leaves the sidetone tile.
+    let mic_y: Rc<Cell<f64>> = Rc::default();
+    let m2 = mic_y.clone();
     o.connect_get_child_position(move |o, child| {
         let (s, ox, oy) = hs_geom(o.width() as f64, o.height() as f64);
         let (dw, dh) = (s * hw, s * hh);
@@ -771,7 +788,10 @@ fn build_stage(
             Some(gdk::Rectangle::new(x.round() as i32, y.round() as i32, RIGHT_W as i32, h))
         } else {
             let x = ox - 0.093 * dw - MIC_W;
-            let y = oy + MIC_Y * dh - h as f64 / 2.0;
+            // The sidetone stays level with the microphone; the column stays on the stage.
+            let first = sidetone.as_ref().map_or(h, |t| t.preferred_size().1.height()) as f64;
+            let y = (oy + MIC_Y * dh - first / 2.0).min((o.height() - h) as f64).max(0.0);
+            m2.set(y + first / 2.0);
             Some(gdk::Rectangle::new(x.round() as i32, y.round() as i32, MIC_W as i32, h))
         }
     });
@@ -796,7 +816,7 @@ fn build_stage(
                 cr.move_to(x, y);
                 cr.line_to(x - 0.03 * dw, y);
             } else {
-                let (x, y) = (ox - 0.093 * dw, oy + MIC_Y * dh);
+                let (x, y) = (ox - 0.093 * dw, mic_y.get());
                 cr.move_to(x, y);
                 cr.line_to(x + 0.03 * dw, y);
             }
@@ -1083,6 +1103,225 @@ fn mic_tile(ui: &Rc<Ui>, s: &G733State, up: &mut Vec<Updater>) -> Option<gtk::Bo
         }
     }));
     Some(t)
+}
+
+// ---------------------------------------------------------------------------
+// Čisti mikrofon
+// ---------------------------------------------------------------------------
+
+/// Widget name of the tile; it stays usable while the headset is off.
+const CLEAN_MIC: &str = "mic-clean";
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MicOp {
+    Read,
+    On(u8),
+    Off,
+    Level(u8),
+}
+
+/// Does one `MicOp` and tells the state afterwards; faked in tests and demo mode.
+pub type MicIo = fn(MicOp) -> (Result<(), String>, MicStatus);
+
+#[cfg_attr(test, allow(dead_code))]
+fn system_mic(op: MicOp) -> (Result<(), String>, MicStatus) {
+    let Some(paths) = MicPaths::system() else {
+        let none = MicStatus { on: false, threshold: mic::DEFAULT_THRESHOLD, available: false };
+        return (Err("HOME nije postavljen.".into()), none);
+    };
+    let runner = SystemRunner::default();
+    let done = match op {
+        MicOp::Read => Ok(()),
+        MicOp::On(v) => mic::enable(&runner, &paths, v),
+        MicOp::Off => mic::disable(&runner, &paths),
+        MicOp::Level(v) => mic::set_threshold(&runner, &paths, v),
+    };
+    (done, mic::status(&runner, &paths))
+}
+
+/// Demo mode only looks: `LHUB_DEMO_CISTI=1` shows it switched on.
+#[cfg_attr(test, allow(dead_code))]
+fn demo_mic(_: MicOp) -> (Result<(), String>, MicStatus) {
+    let on = std::env::var_os("LHUB_DEMO_CISTI").is_some();
+    (Ok(()), MicStatus { on, threshold: mic::DEFAULT_THRESHOLD, available: true })
+}
+
+/// Tests can never reach the real sound system.
+fn mic_io() -> MicIo {
+    #[cfg(test)]
+    return crate::ui_tests::fake_mic;
+    #[cfg(not(test))]
+    if demo() {
+        demo_mic
+    } else {
+        system_mic
+    }
+}
+
+struct Mic {
+    /// None until the first read.
+    status: Option<MicStatus>,
+    /// The slider; written to the filter only while it is on.
+    level: u8,
+    running: Option<MicOp>,
+    /// The error line shown for the last change.
+    error: Option<String>,
+}
+
+thread_local! {
+    static MIC: RefCell<Mic> =
+        const { RefCell::new(Mic { status: None, level: mic::DEFAULT_THRESHOLD, running: None, error: None }) };
+    /// Puts `MIC` into the tile now on the page.
+    static MIC_SHOW: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub fn forget_mic() {
+    MIC.with(|m| *m.borrow_mut() = Mic { status: None, level: mic::DEFAULT_THRESHOLD, running: None, error: None });
+}
+
+fn show_mic() {
+    if let Some(show) = MIC_SHOW.with(|s| s.borrow().clone()) {
+        show();
+    }
+}
+
+/// One change or read at a time, outside the window's thread. Asked again meanwhile: ignored (the
+/// controls are off then).
+pub fn mic_run(ui: &Rc<Ui>, op: MicOp) {
+    let busy = MIC.with(|m| m.borrow().running.is_some());
+    if busy || (op != MicOp::Read && demo_refused(ui)) {
+        show_mic();
+        return;
+    }
+    MIC.with(|m| m.borrow_mut().running = Some(op));
+    show_mic();
+    let io = mic_io();
+    let u = ui.clone();
+    glib::spawn_future_local(async move {
+        let res = gio::spawn_blocking(move || io(op)).await;
+        let (done, status) = match res {
+            Ok((done, status)) => (done, Some(status)),
+            Err(_) => (Err("Promjena mikrofona je neočekivano prekinuta.".to_string()), None),
+        };
+        let old = MIC.with(|m| {
+            let mut m = m.borrow_mut();
+            m.running = None;
+            if let Some(s) = status {
+                // Off, nothing is stored: the slider stays where it was put.
+                if s.on || s.threshold != mic::DEFAULT_THRESHOLD {
+                    m.level = s.threshold;
+                }
+                m.status = Some(s);
+            }
+            if op == MicOp::Read {
+                return None;
+            }
+            std::mem::replace(&mut m.error, done.clone().err())
+        });
+        if op != MicOp::Read {
+            mic_message(&u, old, done.err());
+        }
+        show_mic();
+    });
+}
+
+/// Takes the previous microphone error away and adds the new one; other messages stay.
+fn mic_message(ui: &Rc<Ui>, old: Option<String>, new: Option<String>) {
+    let mut lines = RESULT.with(|r| r.borrow().clone());
+    let had = lines.len();
+    lines.retain(|(t, _)| Some(t) != old.as_ref() && Some(t) != new.as_ref());
+    if new.is_none() && lines.len() == had {
+        return;
+    }
+    lines.extend(new.map(|t| (t, "bad")));
+    set_result(ui, &lines);
+}
+
+/// The slider was let go at `v`.
+pub fn mic_level(ui: &Rc<Ui>, v: u8) {
+    let changed = MIC.with(|m| {
+        let mut m = m.borrow_mut();
+        std::mem::replace(&mut m.level, v) != v && m.status.is_some_and(|s| s.on)
+    });
+    if changed {
+        mic_run(ui, MicOp::Level(v));
+    }
+}
+
+/// Microphone + "Čisti mikrofon", under it the switch and how strongly it cleans (0–100).
+fn clean_mic_tile(ui: &Rc<Ui>) -> gtk::Box {
+    let t = tile_box();
+    t.set_widget_name(CLEAN_MIC);
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let icon = svg::icon("mic", 20);
+    icon.add_css_class("accent");
+    head.append(&icon);
+    let name = gtk::Label::new(Some("Čisti mikrofon"));
+    name.add_css_class("tiletext");
+    head.append(&name);
+    t.append(&head);
+
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let sw = gtk::Switch::new();
+    sw.set_valign(gtk::Align::Center);
+    view::key(&sw, "mic-switch");
+    set_tip(&sw, "Čisti šum iz mikrofona");
+    row.append(&sw);
+    let sc = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
+    view::key(&sc, "mic-level");
+    set_tip(&sc, "Jačina čišćenja: više reže i tiši govor");
+    sc.set_draw_value(false);
+    sc.set_hexpand(true);
+    sc.set_increments(1.0, 10.0);
+    row.append(&sc);
+    let val = gtk::Label::new(None);
+    val.add_css_class("num");
+    val.set_width_chars(3);
+    val.set_xalign(1.0);
+    row.append(&val);
+    t.append(&row);
+    let missing = text_label(mic::MISSING_PACKAGE, &["warn", "small"]);
+    missing.set_max_width_chars(20);
+    t.append(&missing);
+
+    let v2 = val.clone();
+    sc.connect_value_changed(move |s| v2.set_text(&format!("{}", s.value().round() as u8)));
+    let u = ui.clone();
+    on_release(&sc, move |v| mic_level(&u, v.round().clamp(0.0, 100.0) as u8));
+    let u = ui.clone();
+    sw.connect_active_notify(move |sw| {
+        if syncing() {
+            return;
+        }
+        let level = MIC.with(|m| m.borrow().level);
+        mic_run(&u, if sw.is_active() { MicOp::On(level) } else { MicOp::Off });
+    });
+
+    let show: Rc<dyn Fn()> = Rc::new(move || {
+        let (status, level, running) = MIC.with(|m| {
+            let m = m.borrow();
+            (m.status, m.level, m.running)
+        });
+        // While it is being switched, the switch shows what was asked for.
+        let on = match running {
+            Some(MicOp::On(_)) => true,
+            Some(MicOp::Off) => false,
+            _ => status.is_some_and(|s| s.on),
+        };
+        let usable = running.is_none() && status.is_some_and(|s| s.available);
+        let was = SYNCING.with(|x| x.replace(true));
+        sw.set_active(on);
+        sw.set_sensitive(usable);
+        sc.set_sensitive(usable);
+        set_value_quietly(&sc, level as f64);
+        val.set_text(&format!("{}", sc.value().round() as u8));
+        SYNCING.with(|x| x.set(was));
+        missing.set_visible(status.is_some_and(|s| !s.available));
+    });
+    show();
+    MIC_SHOW.with(|s| *s.borrow_mut() = Some(show));
+    t
 }
 
 /// Equalizer presets (Ravno, Bas, Koraci, Film, Moj) and the disk button.
