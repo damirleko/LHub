@@ -14,7 +14,10 @@ cleanup() {
   # Only what this script started: tests and displays still running, each with what it started itself
   # (setsid below gives each a process group of its own).
   local pid
-  for pid in $(jobs -pr); do kill -- "-$pid" 2>/dev/null || true; done
+  for pid in $(jobs -pr); do
+    # The group is there once setsid has run; before that only the process itself.
+    kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+  done
   wait 2>/dev/null || true
   rm -rf "$dir"
 }
