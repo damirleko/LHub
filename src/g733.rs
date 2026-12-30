@@ -312,7 +312,7 @@ impl ReadError {
             ReadError::NotConnected => "Priključi prijemnik.".into(),
             ReadError::Offline(d) => format!("Slušalice su ugašene ili izvan dometa ({d})."),
             ReadError::Busy => crate::headset::BUSY.into(),
-            ReadError::Other(e) => format!("Slušalice ne odgovaraju ispravno: {e}"),
+            ReadError::Other(e) => format!("Slušalice ne odgovaraju ispravno: {e}."),
         }
     }
 }

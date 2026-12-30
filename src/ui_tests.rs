@@ -1271,6 +1271,8 @@ fn window_checks() {
     long_list_scrolls_buttons_stay(1265, 500);
     long_shortcuts_stay_inside(1265, 1000);
     long_shortcuts_stay_inside(400, 860);
+    icon_beside_a_long_shortcut_keeps_its_box();
+    two_middling_texts_stay_inside();
     wide_values_take_two_columns();
     top_circle_follows_a_resize();
     // Holes, headset checks, nothing moving.
@@ -1640,6 +1642,44 @@ fn long_shortcuts_stay_inside(w: i32, h: i32) {
         close_last();
         close_window(&window);
     }
+}
+
+/// The confirmation for one button of profile 4 going from `old` to `new`.
+fn confirm_one_button(w: i32, h: i32, old: Mapping, new: Mapping) -> (adw::ApplicationWindow, adw::Dialog, Vec<(gtk::Box, String)>) {
+    let window = sized_window(w, h);
+    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
+    window.present();
+    settle_layout(&window);
+    ui.base.borrow_mut().as_mut().unwrap().profiles[3].buttons[3].mapping = old;
+    ui.edited.borrow_mut().as_mut().unwrap().profiles[3].buttons[3].mapping = new;
+    mouse_card::on_apply(&ui);
+    settle_layout(&window);
+    let (d, rows) = confirm_view::last().unwrap();
+    assert_eq!(rows.len(), 1);
+    (window, d, rows)
+}
+
+/// An icon above or under a long shortcut keeps its own small box, not the shortcut's width.
+fn icon_beside_a_long_shortcut_keeps_its_box() {
+    let shortcut = lhub::keys::combo_macro(&[29, 42], 20);
+    for (old, new) in [(Mapping::None, shortcut.clone()), (shortcut.clone(), Mapping::None)] {
+        let (window, d, _) = confirm_one_button(1265, 1000, old, new);
+        let mut all = Vec::new();
+        all_widgets(d.upcast_ref(), &mut all);
+        let icon = all.iter().find(|x| x.has_css_class("cval")).expect("one side is an icon");
+        assert!(icon.width() <= 50, "the icon's box is {} px wide", icon.width());
+        close_last();
+        close_window(&window);
+    }
+}
+
+/// Two texts of eight characters ("PageDown" and "Ctrl+F12") fit a narrow window too.
+fn two_middling_texts_stay_inside() {
+    let (window, d, rows) = confirm_one_button(400, 860, Mapping::Key(109), lhub::keys::combo_macro(&[29], 88));
+    assert!(rows[0].1.contains("PageDown") && rows[0].1.contains("Ctrl+F12"), "{}", rows[0].1);
+    assert_fits(&d, &window, &rows);
+    close_last();
+    close_window(&window);
 }
 
 /// Five-digit values do not fit three tiles in a row: two then.

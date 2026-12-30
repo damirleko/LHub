@@ -59,7 +59,7 @@ fn switched_off_label_has_enough_contrast() {
 #[test]
 fn headset_read_errors_are_whole_sentences() {
     use lhub::g733::ReadError;
-    for e in [ReadError::NotConnected, ReadError::Offline("x".into()), ReadError::Busy] {
+    for e in [ReadError::NotConnected, ReadError::Offline("x".into()), ReadError::Busy, ReadError::Other("x".into())] {
         assert!(e.text().ends_with('.'), "{}", e.text());
     }
 }

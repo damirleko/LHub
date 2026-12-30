@@ -190,6 +190,13 @@ fn long(v: &Val) -> bool {
     matches!(v, Val::Text(t) if t.chars().count() > 8)
 }
 
+/// The two texts need the tile's whole width, one above the other: one is long, or both are close
+/// to it ("PageDown" and "Ctrl+F12").
+fn stacked(r: &Row) -> bool {
+    let len = |v: &Val| if let Val::Text(t) = v { t.chars().count() } else { 0 };
+    long(&r.old) || long(&r.new) || len(&r.old) + len(&r.new) >= 16
+}
+
 fn value(v: &Val, tip: &str, new: bool) -> gtk::Widget {
     let side = if new { "cnew" } else { "cold" };
     let w: gtk::Widget = match v {
@@ -227,6 +234,8 @@ fn value(v: &Val, tip: &str, new: bool) -> gtk::Widget {
         }
     };
     w.set_valign(gtk::Align::Center);
+    // Under or above a long text an icon keeps its own width.
+    w.set_halign(gtk::Align::Center);
     w.set_widget_name(if new { "confirm-new" } else { "confirm-old" });
     svg::set_tip(&w, tip);
     if let Val::Eq(_) = v {
@@ -270,7 +279,7 @@ fn tile(r: &Row, compact: bool) -> gtk::Box {
     values.set_size_request(-1, if compact { 36 } else { 40 });
     let arrow = arrow();
     // Long texts go one above the other, so each has the tile's whole width.
-    if long(&r.old) || long(&r.new) {
+    if stacked(r) {
         values.set_orientation(gtk::Orientation::Vertical);
         values.set_spacing(0);
         arrow.set_text("↓");
@@ -312,7 +321,7 @@ impl Tiles {
         grid.set_row_spacing(10);
         grid.set_column_spacing(10);
         grid.set_column_homogeneous(true);
-        let whole_row = |r: &Row| r.warn.is_some() || long(&r.old) || long(&r.new);
+        let whole_row = |r: &Row| r.warn.is_some() || stacked(r);
         let mut items: Vec<(gtk::Box, bool)> = rows.iter().map(|r| (tile(r, compact), whole_row(r))).collect();
         out.extend(items.iter().zip(rows).map(|((t, _), r)| (t.clone(), r.sentence.clone())));
         // The whole rows come first, so no row is left half empty above them.
