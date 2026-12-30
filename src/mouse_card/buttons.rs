@@ -131,26 +131,18 @@ fn set_group_open(row: &gtk::ListBoxRow, open: bool) {
     set_tip(row, &format!("{name}: {}", if open { "zatvori popis tipki" } else { "otvori popis tipki" }));
 }
 
-/// A tile for one mouse button: icon of its action (or short text), list of actions on click.
-pub(super) fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Mapping]) -> TileCtl {
-    let menu = gtk::MenuButton::new();
-    menu.add_css_class("tile");
-    view::key(&menu, &format!("btn-{}", b.index));
-    let inner = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    inner.set_halign(gtk::Align::Center);
-    inner.set_valign(gtk::Align::Center);
-    let icon = svg::icon("off", 24);
-    let text = gtk::Label::new(None);
-    text.add_css_class("tiletext");
-    text.set_wrap(true);
-    // Breaks only where the text allows it (after "+"), never inside a word.
-    text.set_wrap_mode(gtk::pango::WrapMode::Word);
-    text.set_max_width_chars(9);
-    text.set_justify(gtk::Justification::Center);
-    inner.append(&icon);
-    inner.append(&text);
-    menu.set_child(Some(&inner));
+/// The list of a button's actions, in its popover.
+struct ActionList {
+    pop: gtk::Popover,
+    list: gtk::ListBox,
+    /// Each action and its checkmark, as in `TileCtl`.
+    rows: Vec<(Option<Mapping>, gtk::Widget)>,
+    /// What each row of the list does, in order.
+    kinds: Vec<RowKind>,
+    key_rows: Rc<RefCell<Vec<gtk::ListBoxRow>>>,
+}
 
+fn action_list(b: &mouse::Button, options: &[Mapping]) -> ActionList {
     let mut values: Vec<Mapping> = options.to_vec();
     if !values.iter().any(|o| edit::same_mapping(o, &b.mapping)) {
         values.insert(0, b.mapping.clone()); // e.g. an existing macro stays selectable
@@ -199,8 +191,12 @@ pub(super) fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Map
     let pop = gtk::Popover::new();
     pop.add_css_class("actionlist");
     pop.set_child(Some(&scroll));
-    menu.set_popover(Some(&pop));
-    // Opens with the focus on the current action.
+    focus_current(&pop, &list);
+    ActionList { pop, list, rows, kinds, key_rows }
+}
+
+/// The popover opens with the focus on the current action.
+fn focus_current(pop: &gtk::Popover, list: &gtk::ListBox) {
     let l2 = list.clone();
     pop.connect_show(move |_| {
         let mut c = l2.first_child();
@@ -217,6 +213,30 @@ pub(super) fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Map
             c = r.next_sibling();
         }
     });
+}
+
+/// A tile for one mouse button: icon of its action (or short text), list of actions on click.
+pub(super) fn build_tile(ui: &Rc<Ui>, pi: u32, b: &mouse::Button, options: &[Mapping]) -> TileCtl {
+    let menu = gtk::MenuButton::new();
+    menu.add_css_class("tile");
+    view::key(&menu, &format!("btn-{}", b.index));
+    let inner = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    inner.set_halign(gtk::Align::Center);
+    inner.set_valign(gtk::Align::Center);
+    let icon = svg::icon("off", 24);
+    let text = gtk::Label::new(None);
+    text.add_css_class("tiletext");
+    text.set_wrap(true);
+    // Breaks only where the text allows it (after "+"), never inside a word.
+    text.set_wrap_mode(gtk::pango::WrapMode::Word);
+    text.set_max_width_chars(9);
+    text.set_justify(gtk::Justification::Center);
+    inner.append(&icon);
+    inner.append(&text);
+    menu.set_child(Some(&inner));
+
+    let ActionList { pop, list, rows, kinds, key_rows } = action_list(b, options);
+    menu.set_popover(Some(&pop));
     let (u, pw) = (ui.clone(), pop.downgrade());
     let bi = b.index;
     list.connect_row_activated(move |_, row| {
