@@ -1,10 +1,14 @@
-//! Window tests (steps 4c–4f). They build the real window, with the fake mouse and the fake
-//! G733, so nothing is read from or written to a device. GTK allows only one thread, so
-//! everything runs in one test. Without a display they are skipped.
+//! Window tests: focus and position kept over rebuilds, the profile and level the mouse uses,
+//! the layout at different window sizes, the confirmation, the headset checks and the clean
+//! microphone. They build the real window, with the fake mouse and the fake G733, so nothing is
+//! read from or written to a device. GTK allows only one thread, so everything runs in one test.
+//! Without a display they are skipped.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
@@ -65,7 +69,7 @@ fn fake_state() -> g733::G733State {
     g733::read_state(&mut Hidpp::new(f)).expect("fake G733 reads")
 }
 
-/// 1: after a headset write the page is rebuilt; focus and scroll position stay.
+/// After a headset write the page is rebuilt; focus and scroll position stay.
 fn headset_keeps_focus_and_position() {
     let ui = new_ui("slusalice");
     let state = fake_state();
@@ -89,7 +93,7 @@ fn headset_keeps_focus_and_position() {
     }
 }
 
-/// 8: when the headset is switched off, the green "Zapisano" line goes away.
+/// When the headset is switched off, the green "Zapisano" line goes away.
 fn success_line_goes_when_headset_is_off() {
     let ui = new_ui("slusalice");
     ui.hs_toast.show("Zapisano i provjereno: slušalice javljaju isto.");
@@ -99,7 +103,7 @@ fn success_line_goes_when_headset_is_off() {
     assert_eq!(ui.hs_toast.visible_text(), None);
 }
 
-/// 6: giving a button a keyboard key tells how it is sent (now in the tile's tooltip) without
+/// Giving a button a keyboard key tells how it is sent (now in the tile's tooltip) without
 /// changing the size of the buttons part.
 fn key_action_does_not_move_the_layout() {
     let ui = new_ui("mis");
@@ -135,14 +139,103 @@ fn key_action_does_not_move_the_layout() {
     ui.wide.set(true);
 }
 
-/// Lets GTK lay out and draw for `ms` milliseconds.
+/// Lets GTK lay out and draw for `ms` milliseconds. Only where time itself is the point
+/// (something must still not have happened after it); otherwise wait for what should happen.
 fn settle(ms: u64) {
-    let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
-    while std::time::Instant::now() < end {
+    let end = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < end {
         spin();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
     spin();
+}
+
+/// Longest wait for something that should happen (far longer than any of them takes).
+const PATIENCE: Duration = Duration::from_secs(5);
+/// How long, and for how many drawn frames, nothing may move before the layout counts as done.
+const QUIET: Duration = Duration::from_millis(100);
+const QUIET_FRAMES: u32 = 5;
+
+/// Runs the main loop until `done` is true. When that does not happen in time it says so and
+/// returns false; the assertion that follows then fails.
+fn wait_for(what: &str, mut done: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        spin();
+        if done() {
+            return true;
+        }
+        if Instant::now() >= end {
+            eprintln!("waited {PATIENCE:?} in vain for {what}");
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// `wait_for` where no assertion of its own follows.
+fn wait_until(what: &str, done: impl FnMut() -> bool) {
+    assert!(wait_for(what, done), "waited {PATIENCE:?} in vain for {what}");
+}
+
+/// Where everything in the window is (also during a dialog's or a list's opening animation).
+fn picture(root: &gtk::Widget) -> Vec<f64> {
+    let mut all = Vec::new();
+    all_widgets(root, &mut all);
+    let mut out = Vec::new();
+    for w in all.iter().filter(|w| w.is_mapped()) {
+        if let Some(b) = w.parent().and_then(|p| w.compute_bounds(&p)) {
+            out.extend([b.x(), b.y(), b.width(), b.height()].map(f64::from));
+        }
+        // A scroll bar fades out a second after it showed, which moves nothing.
+        if !w.is::<gtk::Scrollbar>() {
+            out.push(w.opacity());
+        }
+        if let Some(s) = w.downcast_ref::<gtk::ScrolledWindow>() {
+            out.extend([s.vadjustment().value(), s.vadjustment().upper(), s.hadjustment().upper()]);
+        }
+    }
+    out
+}
+
+/// Waits until the window has drawn several frames in a row with nothing in it moving, so what
+/// was asked for (also from an idle callback after the layout) has been laid out.
+fn settle_layout(window: &impl IsA<gtk::Window>) {
+    let window = window.upcast_ref::<gtk::Window>();
+    let frames = Rc::new(Cell::new(0u32));
+    let f = frames.clone();
+    let tick = window.add_tick_callback(move |w, _| {
+        f.set(f.get() + 1);
+        w.queue_draw();
+        glib::ControlFlow::Continue
+    });
+    let (mut seen, mut same, mut since) = (0, 0, Instant::now());
+    let mut last = Vec::new();
+    wait_until("the layout to come to rest", || {
+        if frames.get() != seen {
+            seen = frames.get();
+            let now = picture(window.upcast_ref());
+            if now == last {
+                same += 1;
+            } else {
+                (last, same, since) = (now, 0, Instant::now());
+            }
+        }
+        same >= QUIET_FRAMES && since.elapsed() >= QUIET
+    });
+    tick.remove();
+}
+
+/// Closes the window and waits until it is gone (one with a write to finish only hides first).
+fn close_window(window: &impl IsA<gtk::Window>) {
+    window.close();
+    let w = window.upcast_ref::<gtk::Window>().upcast_ref::<gtk::Widget>().clone();
+    wait_for("the window to be gone", || !gtk::Window::list_toplevels().contains(&w));
+}
+
+/// Waits until the running read or write of the headset has ended.
+fn headset_done(ui: &Rc<Ui>) {
+    wait_for("the headset to be done", || !ui.headset_busy.get());
 }
 
 fn named(ui: &Rc<Ui>, key: &str) -> gtk::Widget {
@@ -153,7 +246,7 @@ fn tip(w: &gtk::Widget) -> String {
     w.tooltip_text().map(|t| t.to_string()).unwrap_or_default()
 }
 
-/// 4d point 1: in a low window (real size, real layout), changing a colour, the sidetone
+/// In a low window (real size, real layout), changing a colour, the sidetone
 /// slider or auto power-off keeps the page where it was, and the controls are not rebuilt.
 fn headset_stays_put_in_low_window(w: i32, h: i32) {
     // Not resizable: Hyprland then floats it at exactly this size (as for screenshots).
@@ -164,7 +257,8 @@ fn headset_stays_put_in_low_window(w: i32, h: i32) {
     *ui.g733.borrow_mut() = Some(Ok(base.clone()));
     headset_card::render(&ui);
     window.present();
-    settle(800);
+    wait_for("the asked size", || (window.width(), window.height()) == (w, h));
+    settle_layout(&window);
     assert_eq!((window.width(), window.height()), (w, h), "window has the asked size");
 
     let adj = ui.hs_scroll.vadjustment();
@@ -172,7 +266,7 @@ fn headset_stays_put_in_low_window(w: i32, h: i32) {
     assert!(bottom > 30.0, "the page scrolls in {w}x{h} (upper {}, page {})", adj.upper(), adj.page_size());
     // All the way down: the last place that can jump (to the top or because the page shrinks).
     adj.set_value(bottom);
-    settle(150);
+    settle_layout(&window);
     let pos = adj.value();
     assert!(pos > 30.0, "scrolled down ({pos})");
     let builds = headset_card::builds();
@@ -181,7 +275,8 @@ fn headset_stays_put_in_low_window(w: i32, h: i32) {
     let zone = base.lights[0].0;
     let green = (0x86, 0xD9, 0x93);
     let mut s = base.clone();
-    let steps: Vec<(&str, Box<dyn Fn(&mut g733::G733State)>)> = vec![
+    type Edit = Box<dyn Fn(&mut g733::G733State)>;
+    let steps: Vec<(&str, Edit)> = vec![
         (
             "boja",
             Box::new(move |s| {
@@ -197,7 +292,9 @@ fn headset_stays_put_in_low_window(w: i32, h: i32) {
         // As after a write: the state read back from the headset, then render.
         *ui.g733.borrow_mut() = Some(Ok(s.clone()));
         headset_card::render(&ui);
-        settle(200);
+        // A jump or a rebuild would come with the layout (or an idle callback right after it),
+        // so waiting for the layout to rest is long enough to see it.
+        settle_layout(&window);
         assert_eq!(adj.value(), pos, "{w}x{h}: page stays where it was after „{what}”");
         assert_eq!(headset_card::builds(), builds, "{w}x{h}: „{what}” does not rebuild the page");
         assert!(named(&ui, "k-sidetone") == sidetone, "{w}x{h}: same slider after „{what}”");
@@ -209,11 +306,10 @@ fn headset_stays_put_in_low_window(w: i32, h: i32) {
     assert!(!named(&ui, "k-autooff-30").has_css_class("on"));
     assert!(view::find_named(ui.hs_page.upcast_ref(), &format!("k-hs-picker-{zone}")).is_some());
     assert_eq!(headset_card::picker_color(zone), Some((0x86, 0xD9, 0x93)));
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
-/// 4d point 5: a list has a checkmark right before the current choice, in the app font.
+/// A list has a checkmark right before the current choice, in the app font.
 fn dropdown_check_follows_choice() {
     let window = gtk::Window::builder().default_width(420).default_height(200).resizable(false).build();
     window.add_css_class("moji");
@@ -224,9 +320,11 @@ fn dropdown_check_follows_choice() {
     shell.append(&d);
     window.set_child(Some(&shell));
     window.present();
-    settle(300);
+    settle_layout(&window);
     d.activate();
-    settle(300);
+    let popover = view::find_popover(&d).expect("dropdown has a list");
+    wait_for("the list to be shown", || popover.is_visible() && popover.opacity() == 1.0);
+    settle_layout(&window);
 
     fn rows(w: &gtk::Widget, out: &mut Vec<(String, f64, String)>) {
         if w.css_name() == "row" {
@@ -243,7 +341,6 @@ fn dropdown_check_follows_choice() {
             c = x.next_sibling();
         }
     }
-    let popover = view::find_popover(&d).expect("dropdown has a list");
     let mut r = Vec::new();
     rows(popover.upcast_ref(), &mut r);
     assert_eq!(r.len(), 4, "four rows in the list");
@@ -252,17 +349,16 @@ fn dropdown_check_follows_choice() {
     assert!(r.iter().all(|x| x.2.contains("MonaspiceNe")), "list in the app font: {r:?}");
 
     d.set_selected(0);
-    settle(100);
+    settle_layout(&window);
     let mut r = Vec::new();
     rows(popover.upcast_ref(), &mut r);
     let checked: Vec<&str> = r.iter().filter(|x| x.1 == 1.0).map(|x| x.0.as_str()).collect();
     assert_eq!(checked, ["Lijevi klik"], "checkmark moves with the choice");
     popover.popdown();
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
-/// 4d point 2: a successful write removes an old red error.
+/// A successful write removes an old red error.
 fn success_clears_old_error() {
     let ui = new_ui("slusalice");
     headset_card::show_test_error(&ui, "Stara greška");
@@ -277,7 +373,7 @@ fn success_clears_old_error() {
     assert!(!ui.result.get_visible(), "old mouse error is gone after a success");
 }
 
-/// 4d point 3: the success line may wrap, but is never cut with "…".
+/// The success line may wrap, but is never cut with "…".
 fn toast_wraps_without_cutting() {
     let t = view::Toast::new();
     assert!(t.label.wraps());
@@ -285,7 +381,7 @@ fn toast_wraps_without_cutting() {
 }
 
 // ---------------------------------------------------------------------------
-// Step 4e: the profile and level the mouse really uses
+// The profile and level the mouse really uses
 // ---------------------------------------------------------------------------
 
 fn mouse_named(ui: &Rc<Ui>, key: &str) -> gtk::Widget {
@@ -421,7 +517,7 @@ fn page_text(w: &gtk::Widget) -> String {
     t
 }
 
-/// 4e points 7 and 12: DPI value, "zadana" and switching a level on change the existing controls.
+/// DPI value, "zadana" and switching a level on change the existing controls.
 fn dpi_controls_change_in_place() {
     let ui = mouse_ui(LiveState::Known(Live { profile: 1, level: 1 }), Some(1));
     ui.open_level.set(Some(3));
@@ -454,14 +550,14 @@ fn dpi_controls_change_in_place() {
     assert!(!mouse_named(&ui, "k-lvl-add").get_visible(), "no level left to switch on");
 }
 
-/// 4e point 8: the DPI value field is in the same place for an active and a non-active level,
+/// The DPI value field is in the same place for an active and a non-active level,
 /// and a long list (e.g. DPI values) opens on the current value without showing anything first.
 fn dpi_value_stays_put_and_lists_open_on_the_value(w: i32) {
     let window = adw::ApplicationWindow::builder().default_width(w).default_height(1000).resizable(false).build();
     window.set_focus_visible(false);
     let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 1, level: 1 }), Some(1));
     window.present();
-    settle(800);
+    settle_layout(&window);
     let card = mouse_named(&ui, "dpi");
     let place = |ui: &Rc<Ui>| {
         let d = mouse_named(ui, "k-dpi-value");
@@ -470,15 +566,14 @@ fn dpi_value_stays_put_and_lists_open_on_the_value(w: i32) {
     };
     ui.open_level.set(Some(1)); // the active level
     mouse_card::refresh(&ui);
-    settle(200);
+    settle_layout(&window);
     let active = place(&ui);
     ui.open_level.set(Some(3)); // not active
     mouse_card::refresh(&ui);
-    settle(200);
+    settle_layout(&window);
     let other = place(&ui);
     assert_eq!(active, other, "{w} px: the DPI field stays in the same place");
-    window.close();
-    settle(100);
+    close_window(&window);
 
     let window = gtk::Window::builder().default_width(w.min(420)).default_height(500).resizable(false).build();
     window.add_css_class("moji");
@@ -488,14 +583,15 @@ fn dpi_value_stays_put_and_lists_open_on_the_value(w: i32) {
     let list = view::dropdown(&items, sel, false);
     window.set_child(Some(&list));
     window.present();
-    settle(300);
+    settle_layout(&window);
     let popover = view::find_popover(&list).unwrap();
     // Opacity at the moment the list appears (runs right after the app's own handler).
     let at_map = Rc::new(std::cell::Cell::new(-1.0));
     let a = at_map.clone();
     popover.connect_map(move |p| a.set(p.opacity()));
     list.activate();
-    settle(300);
+    wait_for("the list to be shown", || popover.is_visible() && popover.opacity() == 1.0);
+    settle_layout(&window);
     assert!(popover.get_visible(), "{w} px: the list opened");
     assert_eq!(at_map.get(), 0.0, "{w} px: not shown before it is centred (it would be at the top)");
     assert_eq!(popover.opacity(), 1.0);
@@ -505,8 +601,7 @@ fn dpi_value_stays_put_and_lists_open_on_the_value(w: i32) {
     let want = view::centred(list.selected(), n, adj.upper(), adj.page_size());
     assert!((adj.value() - want).abs() < 2.0, "{w} px: centred on 2400 ({} vs {want})", adj.value());
     popover.popdown();
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
 fn find_list(w: &gtk::Widget) -> Option<gtk::ListView> {
@@ -524,10 +619,10 @@ fn find_list(w: &gtk::Widget) -> Option<gtk::ListView> {
 }
 
 // ---------------------------------------------------------------------------
-// Step 4f: the new look
+// The pictures' look
 // ---------------------------------------------------------------------------
 
-/// Point 7: the edited profile (white ring) and the one the mouse uses (blue dot) are told
+/// The edited profile (white ring) and the one the mouse uses (blue dot) are told
 /// apart; the circles take the profiles' lighting colours; a click only opens the profile.
 fn profile_circles_mark_edited_and_used() {
     let ui = mouse_ui(LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
@@ -566,14 +661,14 @@ fn profile_circles_mark_edited_and_used() {
     assert!(!c[1].editing);
 }
 
-/// Point 8: dragging stops only on values the mouse offers; close dots stay apart (numbers do
+/// Dragging stops only on values the mouse offers; close dots stay apart (numbers do
 /// not overlap) and each one can still be picked.
 fn dpi_scale_offers_only_mouse_values() {
     let window = adw::ApplicationWindow::builder().default_width(1265).default_height(1000).resizable(false).build();
     window.set_focus_visible(false);
     let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 1, level: 1 }), Some(1));
     window.present();
-    settle(800);
+    settle_layout(&window);
     let offered = g502_supported_dpi();
     let (_, xs, w) = mouse_card::dpi_scale(&ui).expect("DPI scale");
     assert!(w > 300.0, "scale has its real width ({w})");
@@ -598,7 +693,7 @@ fn dpi_scale_offers_only_mouse_values() {
         }
     }
     mouse_card::refresh(&ui);
-    settle(100);
+    settle_layout(&window);
     let (m, xs, _) = mouse_card::dpi_scale(&ui).unwrap();
     let mut sorted = xs.clone();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -614,11 +709,10 @@ fn dpi_scale_offers_only_mouse_values() {
     // The pure helpers: snapping and keeping apart.
     assert_eq!(art::dpi_at(0.0, &offered), Some(100));
     assert_eq!(art::dpi_at(1.0, &offered), Some(25500));
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
-/// Point 11: the cross and the check mark show only with changes, with their number.
+/// The cross and the check mark show only with changes, with their number.
 fn apply_and_discard_only_with_changes() {
     let ui = mouse_ui(LiveState::Known(Live { profile: 1, level: 1 }), Some(1));
     let builds = mouse_card::builds();
@@ -641,7 +735,7 @@ fn apply_and_discard_only_with_changes() {
     assert_eq!(mouse_card::builds(), builds, "nothing rebuilt");
 }
 
-/// Point 15: the disk button only after a lighting change that is not stored yet.
+/// The disk button only after a lighting change that is not stored yet.
 fn save_only_after_light_change() {
     let ui = new_ui("slusalice");
     *ui.g733.borrow_mut() = Some(Ok(fake_state()));
@@ -658,7 +752,7 @@ fn save_only_after_light_change() {
     assert!(!headset_card::save_visible(), "stored: gone again");
 }
 
-/// Point 16: switched off, the drawing is grey, controls are off, the text says so, no battery.
+/// Switched off, the drawing is grey, controls are off, the text says so, no battery.
 fn headset_off_is_grey_and_disabled() {
     let ui = new_ui("slusalice");
     *ui.headset.borrow_mut() = Some(HeadsetStatus::Ready(Headset {
@@ -690,7 +784,7 @@ fn sticks_out(scroll: &gtk::ScrolledWindow) -> f64 {
     adj.upper() - adj.page_size()
 }
 
-/// Point 17: the pictures' layout from 1000 px, a grid of icons without the drawing below it,
+/// The pictures' layout from 1000 px, a grid of icons without the drawing below it,
 /// nothing cut at 400 px, and the drawing smaller in a low window.
 fn layout_follows_window_size() {
     let mut scales = Vec::new();
@@ -701,7 +795,8 @@ fn layout_follows_window_size() {
         *ui.g733.borrow_mut() = Some(Ok(fake_state()));
         headset_card::render(&ui);
         window.present();
-        settle(900);
+        wait_for("the asked size and layout", || window.width() == w && ui.wide.get() == wide);
+        settle_layout(&window);
         assert_eq!(window.width(), w);
         assert_eq!(ui.wide.get(), wide, "{w}x{h}");
         // The compositor draws the window's border: the dark panel leaves no see-through strip inside it.
@@ -720,25 +815,24 @@ fn layout_follows_window_size() {
         }
         assert!(sticks_out(&ui.mouse_scroll) <= 1.0, "{w}x{h}: Miš not cut on the right ({})", sticks_out(&ui.mouse_scroll));
         ui.rail_head.set_active(true);
-        settle(300);
+        settle_layout(&window);
         assert!(sticks_out(&ui.hs_scroll) <= 1.0, "{w}x{h}: Slušalice not cut on the right ({})", sticks_out(&ui.hs_scroll));
         // Every tile of the mouse is inside the window.
         ui.rail_mouse.set_active(true);
-        settle(200);
+        settle_layout(&window);
         for i in 0..11 {
             let t = mouse_named(&ui, &format!("k-btn-{i}"));
             let b = t.compute_bounds(&ui.window).unwrap();
             assert!(b.x() >= 0.0 && b.x() + b.width() <= w as f32, "{w}x{h}: tile {i} inside ({:?})", (b.x(), b.width()));
         }
-        window.close();
-        settle(100);
+        close_window(&window);
     }
     let low = scales.iter().find(|s| s.0 == (1265, 691)).unwrap().1;
     let tall = scales.iter().find(|s| s.0 == (1265, 1392)).unwrap().1;
     assert!(low < tall, "a low window shows a smaller drawing ({low} vs {tall})");
 }
 
-/// Point 3: icons have Croatian tooltips and accessible names.
+/// Icons have Croatian tooltips and accessible names.
 fn icons_are_named() {
     let ui = mouse_ui(LiveState::Known(Live { profile: 1, level: 1 }), Some(1));
     assert_eq!(tip(&mouse_named(&ui, "k-btn-6")), "Tipka G7: DPI dolje");
@@ -769,8 +863,9 @@ static FAKE_MIC: Mutex<FakeMic> = Mutex::new(FakeMic {
     overlapped: false,
 });
 
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
 pub fn fake_mic(op: MicOp) -> (Result<(), String>, MicStatus) {
-    static RUNNING: AtomicBool = AtomicBool::new(false);
     let overlapped = RUNNING.swap(true, Ordering::SeqCst);
     // Slow enough for a second click to come while this one runs.
     std::thread::sleep(std::time::Duration::from_millis(60));
@@ -793,7 +888,21 @@ pub fn fake_mic(op: MicOp) -> (Result<(), String>, MicStatus) {
     (Ok(()), f.status)
 }
 
+/// Waits until the fake sound system has had nothing running or waiting for a while. A change
+/// that should not be made starts at once and takes 60 ms, so it is seen within this.
+fn mic_quiet() {
+    const MIC_QUIET: Duration = Duration::from_millis(150);
+    let mut since = Instant::now();
+    wait_until("the microphone to be done", || {
+        if RUNNING.load(Ordering::SeqCst) || headset_card::waiting() {
+            since = Instant::now();
+        }
+        since.elapsed() >= MIC_QUIET
+    });
+}
+
 fn mic_ui(available: bool, headset: Option<Result<g733::G733State, ReadError>>) -> (Rc<Ui>, gtk::Switch, gtk::Scale) {
+    mic_quiet(); // nothing left over from the check before
     headset_card::forget_mic();
     *FAKE_MIC.lock().unwrap() =
         FakeMic {
@@ -806,7 +915,7 @@ fn mic_ui(available: bool, headset: Option<Result<g733::G733State, ReadError>>) 
     *ui.g733.borrow_mut() = headset;
     headset_card::render(&ui);
     headset_card::mic_run(&ui, MicOp::Read);
-    settle(200);
+    mic_quiet();
     let (sw, sc) = mic_controls(&ui);
     (ui, sw, sc)
 }
@@ -830,11 +939,11 @@ fn clean_mic_switches_once() {
     // A second click before the first is done.
     sw.set_active(false);
     assert!(sw.is_active(), "still shows what was asked");
-    settle(300);
+    mic_quiet();
     assert_eq!(mic_calls(), [MicOp::On(50)]);
     assert!(sw.is_active() && sw.is_sensitive() && !headset_card::waiting());
     sw.set_active(false);
-    settle(300);
+    mic_quiet();
     assert_eq!(mic_calls(), [MicOp::Off]);
     assert!(!sw.is_active());
 }
@@ -842,17 +951,17 @@ fn clean_mic_switches_once() {
 fn clean_mic_slider() {
     let (ui, sw, sc) = mic_ui(true, Some(Ok(fake_state())));
     headset_card::mic_level(&ui, 30);
-    settle(200);
+    mic_quiet();
     assert!(mic_calls().is_empty(), "off: nothing is written");
     sw.set_active(true);
-    settle(300);
+    mic_quiet();
     assert_eq!(mic_calls(), [MicOp::On(30)]);
     headset_card::mic_level(&ui, 80);
-    settle(300);
+    mic_quiet();
     assert_eq!(mic_calls(), [MicOp::Level(80)]);
     assert_eq!(sc.value(), 80.0);
     sw.set_active(false);
-    settle(300);
+    mic_quiet();
     assert_eq!(sc.value(), 80.0, "off keeps where it was put");
 }
 
@@ -860,12 +969,12 @@ fn clean_mic_failure_shows_the_truth() {
     let (ui, sw, _) = mic_ui(true, Some(Ok(fake_state())));
     FAKE_MIC.lock().unwrap().fail = Some("Filter se nije pokrenuo.");
     sw.set_active(true);
-    settle(300);
+    mic_quiet();
     assert!(!sw.is_active() && sw.is_sensitive(), "back to off");
     assert!(ui.hs_result.get_visible());
     assert!(page_text(ui.hs_result.upcast_ref()).contains("Filter se nije pokrenuo."));
     sw.set_active(true);
-    settle(300);
+    mic_quiet();
     assert!(sw.is_active());
     assert!(!ui.hs_result.get_visible(), "the old error goes after a success");
 }
@@ -875,7 +984,7 @@ fn clean_mic_works_with_the_headset_off() {
         let (_ui, sw, sc) = mic_ui(true, headset);
         assert!(sw.is_sensitive() && sc.is_sensitive());
         sw.set_active(true);
-        settle(300);
+        mic_quiet();
         assert_eq!(mic_calls(), [MicOp::On(50)]);
     }
     // Read while on and then off: the rest greys out, this tile does not.
@@ -897,6 +1006,7 @@ fn clean_mic_without_the_package() {
 
 /// A mic tile in a window on screen, with the filter on: focus moves as it does for the person.
 fn shown_mic_ui() -> (adw::ApplicationWindow, Rc<Ui>, gtk::Switch, gtk::Scale) {
+    mic_quiet();
     headset_card::forget_mic();
     *FAKE_MIC.lock().unwrap() = FakeMic {
         status: MicStatus { on: true, present: true, problem: None, threshold: 50, available: true },
@@ -906,15 +1016,15 @@ fn shown_mic_ui() -> (adw::ApplicationWindow, Rc<Ui>, gtk::Switch, gtk::Scale) {
     };
     let (window, ui) = headset_window();
     headset_card::mic_run(&ui, MicOp::Read);
-    settle(200);
+    mic_quiet();
     let (sw, sc) = mic_controls(&ui);
     (window, ui, sw, sc)
 }
 
 fn close(window: &adw::ApplicationWindow) {
+    mic_quiet();
     assert!(!FAKE_MIC.lock().unwrap().overlapped, "one change at a time");
-    window.close();
-    settle(100);
+    close_window(window);
 }
 
 /// An arrow key on the slider must not lose the focus to another slider.
@@ -928,7 +1038,7 @@ fn clean_mic_slider_keeps_focus_while_writing() {
         sc.set_value(v as f64);
         headset_card::mic_level(&ui, v);
     }
-    settle(500);
+    mic_quiet();
     // The newest value goes after the running one; the ones in between are not needed.
     assert_eq!(mic_calls(), [MicOp::Level(51), MicOp::Level(53)]);
     assert_eq!(sc.value(), 53.0);
@@ -943,10 +1053,10 @@ fn clean_mic_slider_held_over_a_read() {
     sc.set_value(80.0);
     headset_card::mic_run(&ui, MicOp::Read);
     assert!(sc.is_sensitive(), "a read locks nothing");
-    settle(300);
+    mic_quiet();
     assert_eq!(sc.value(), 80.0, "what was read is old");
     headset_card::slider_event(&sc, gdk::EventType::ButtonRelease);
-    settle(400);
+    mic_quiet();
     assert_eq!(mic_calls(), [MicOp::Level(80)]);
     assert!(!headset_card::is_dragging() && headset_card::poll_allowed(&ui));
 
@@ -955,7 +1065,7 @@ fn clean_mic_slider_held_over_a_read() {
     headset_card::slider_event(&sc, gdk::EventType::ButtonPress);
     sc.set_value(20.0);
     headset_card::slider_event(&sc, gdk::EventType::ButtonRelease);
-    settle(400);
+    mic_quiet();
     assert_eq!(mic_calls(), [MicOp::Level(20)]);
     assert_eq!(sc.value(), 20.0, "the read does not move it back");
     close(&window);
@@ -967,7 +1077,7 @@ fn clean_mic_locked_while_held_lets_go() {
     headset_card::slider_event(&sc, gdk::EventType::ButtonPress);
     sw.set_active(false);
     assert!(!headset_card::is_dragging(), "no release comes to a locked slider");
-    settle(300);
+    mic_quiet();
     assert!(headset_card::poll_allowed(&ui));
     close(&window);
 }
@@ -979,7 +1089,7 @@ fn clean_mic_switch_during_a_read() {
     assert!(sw.is_sensitive());
     sw.set_active(false);
     assert!(headset_card::waiting(), "closing the window waits");
-    settle(400);
+    mic_quiet();
     assert_eq!(mic_calls(), [MicOp::Off]);
     assert!(!sw.is_active());
     close(&window);
@@ -993,7 +1103,7 @@ fn clean_mic_switching_keeps_focus_off_sliders() {
         sw.set_active(false);
         let focus = gtk::prelude::GtkWindowExt::focus(&ui.window);
         assert!(!focus.is_some_and(|f| f.is::<gtk::Scale>()), "{from}: {:?}", focused_key(&ui));
-        settle(300);
+        mic_quiet();
         assert_eq!(focused_key(&ui).as_deref(), Some("k-mic-switch"), "{from}: back to the switch");
         close(&window);
     }
@@ -1009,7 +1119,8 @@ fn clean_mic_is_checked_while_the_page_is_open() {
     }
     assert!(headset_card::poll_with(&ui, read_on));
     assert!(sw.is_sensitive() && sc.is_sensitive(), "a check locks nothing");
-    settle(300);
+    headset_done(&ui);
+    mic_quiet();
     assert!(page_text(ui.hs_page.upcast_ref()).contains(mic::BROKEN));
     assert_eq!(focused_key(&ui).as_deref(), Some("k-mic-level"));
     assert!(mic_calls().is_empty(), "only a read");
@@ -1023,12 +1134,12 @@ fn clean_mic_broken_can_be_switched_off() {
         FAKE_MIC.lock().unwrap().status =
             MicStatus { on: false, present: true, problem: available.then_some(mic::BROKEN), threshold: 50, available };
         headset_card::mic_run(&ui, MicOp::Read);
-        settle(300);
+        mic_quiet();
         assert!(sw.is_active() && sw.is_sensitive(), "{text}");
         assert_eq!(sc.is_sensitive(), available);
         assert!(page_text(ui.hs_page.upcast_ref()).contains(text), "{text}");
         sw.set_active(false);
-        settle(300);
+        mic_quiet();
         assert_eq!(mic_calls(), [MicOp::Off]);
         assert!(!sw.is_active() && !page_text(ui.hs_page.upcast_ref()).contains(mic::BROKEN));
         close(&window);
@@ -1040,7 +1151,7 @@ fn clean_mic_says_what_is_wrong_with_the_sound() {
         let (window, ui, sw, _sc) = shown_mic_ui();
         FAKE_MIC.lock().unwrap().status.problem = Some(text);
         headset_card::mic_run(&ui, MicOp::Read);
-        settle(300);
+        mic_quiet();
         assert!(page_text(ui.hs_page.upcast_ref()).contains(text), "{text}");
         assert!(sw.is_active());
         close(&window);
@@ -1058,7 +1169,8 @@ fn arrow_then_tab_still_sends() {
         slider.set_value(v);
         named(&ui, "k-mic-switch").grab_focus();
         assert!(!headset_card::is_dragging());
-        settle(300);
+        // Also covers the idle callback that sends the headset's own slider.
+        mic_quiet();
     }
     assert_eq!(mic_calls(), [MicOp::Level(70)]);
     assert_eq!(headset_card::take_sent(), ["[Sidetone(77)]"]);
@@ -1081,8 +1193,7 @@ fn other_headset_sliders_keep_focus_while_writing() {
         headset_card::finish(&ui, true);
         assert_eq!(focused_key(&ui).as_deref(), Some(key));
     }
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
 /// "Moj" that could not be saved is said, and stays said after the write itself succeeds.
@@ -1103,8 +1214,7 @@ fn my_eq_that_cannot_be_saved_is_said() {
     assert!(!said(), "saved now");
     assert!(dir.read_dir().unwrap().count() > 1);
     let _ = std::fs::remove_dir_all(&dir);
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
 #[test]
@@ -1125,7 +1235,7 @@ fn window_checks() {
     headset_stays_put_in_low_window(440, 700);
     headset_stays_put_in_low_window(920, 700);
     dropdown_check_follows_choice();
-    // Step 4e.
+    // The profile and level the mouse really uses.
     g_key_moves_only_the_marks();
     shows_profile_4_when_ratbagd_says_2();
     colour_in_another_profile_names_both();
@@ -1133,7 +1243,7 @@ fn window_checks() {
     dpi_controls_change_in_place();
     dpi_value_stays_put_and_lists_open_on_the_value(1265);
     dpi_value_stays_put_and_lists_open_on_the_value(440);
-    // Step 4f.
+    // Circles, DPI scale, buttons, window sizes.
     profile_circles_mark_edited_and_used();
     dpi_scale_offers_only_mouse_values();
     apply_and_discard_only_with_changes();
@@ -1141,16 +1251,16 @@ fn window_checks() {
     headset_off_is_grey_and_disabled();
     layout_follows_window_size();
     icons_are_named();
-    // Step 4g.
+    // DPI values that cannot be restored.
     special_value_is_locked_until_unlocked();
-    // Step 4h.
+    // The confirmation.
     confirm_window_follows_the_picture(1265, 860);
     confirm_window_follows_the_picture(400, 860);
     confirm_shows_warnings();
     restore_uses_the_same_window();
     long_list_scrolls_buttons_stay(1265, 600);
     long_list_scrolls_buttons_stay(400, 700);
-    // Step 4i.
+    // Holes, headset checks, nothing moving.
     holes_stay_closed();
     headset_check_sees_off_and_on();
     headset_check_leaves_a_held_slider();
@@ -1211,27 +1321,27 @@ fn inside(w: &gtk::Widget, window: &adw::ApplicationWindow) -> bool {
 fn close_last() {
     if let Some((d, _)) = confirm_view::last() {
         d.force_close();
+        wait_for("the dialog to be closed", || !d.is_mapped());
     }
-    settle(300);
 }
 
-/// 4h points 1, 2, 4, 6: the window of izgled/potvrda.png (left): profile circle → mouse, one row
+/// The window of izgled/potvrda.png (left): profile circle → mouse, one row
 /// per change, colours as circles with their code in the tooltip, a cross and "Zapiši".
 fn confirm_window_follows_the_picture(w: i32, h: i32) {
     let window = adw::ApplicationWindow::builder().default_width(w).default_height(h).resizable(false).build();
     window.set_focus_visible(false);
     let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
     window.present();
-    settle(700);
+    settle_layout(&window);
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
         m.profiles[3].leds[0].color = (0xE0, 0x1B, 0x24);
         m.profiles[3].leds[1].color = (0xC0, 0x1C, 0x28);
     }
     mouse_card::on_apply(&ui);
-    settle(500);
+    settle_layout(&window);
     let (d, rows) = confirm_view::last().expect("the confirmation opened");
     assert_eq!(d.root().map(|r| r.upcast::<gtk::Widget>()), Some(window.clone().upcast()), "{w} px: inside the app window, not a window of its own");
-    // Point 2: every change is one row; point 4: the whole sentence for screen readers.
+    // Every change is one row, with the whole sentence for screen readers.
     let sentences: Vec<String> = rows.iter().map(|r| r.1.clone()).collect();
     assert_eq!(sentences, ["Logo: iz #FFDC00 u #E01B24", "Crtice: iz #FFDC00 u #C01C28"]);
     for (row, _) in &rows {
@@ -1241,7 +1351,7 @@ fn confirm_window_follows_the_picture(w: i32, h: i32) {
     all_widgets(d.upcast_ref(), &mut all);
     let tips: Vec<String> = all.iter().filter_map(|x| x.tooltip_text().map(|t| t.to_string())).collect();
     assert!(tips.contains(&"#FFDC00".to_string()) && tips.contains(&"#E01B24".to_string()), "colour codes in tooltips: {tips:?}");
-    // Point 1: circle → mouse on top; no title, explanation or file path.
+    // Circle → mouse on top; no title, explanation or file path.
     assert!(tips.contains(&"Profil 4".to_string()));
     assert!(has_icon(&dialog_named(&d, "k-confirm-device").unwrap(), "mouse"));
     let text = page_text(d.upcast_ref());
@@ -1249,7 +1359,7 @@ fn confirm_window_follows_the_picture(w: i32, h: i32) {
         assert!(!text.contains(gone), "{w} px: no '{gone}' in the window: {text}");
     }
     assert!(dialog_named(&d, "k-confirm-warning").is_none(), "same profile: no warning");
-    // Point 4: a cross (Odustani, focused at first) and a wide blue "Zapiši" with a check mark.
+    // A cross (Odustani, focused at first) and a wide blue "Zapiši" with a check mark.
     let cancel = dialog_named(&d, "k-confirm-cancel").unwrap();
     let ok = dialog_named(&d, "k-confirm-ok").unwrap();
     assert!(has_icon(&cancel, "x") && tip(&cancel) == "Odustani");
@@ -1257,7 +1367,7 @@ fn confirm_window_follows_the_picture(w: i32, h: i32) {
     assert!(ok.width() > 2 * cancel.width(), "{w} px: Zapiši is wide");
     assert_eq!(d.focus(), Some(cancel.clone()), "{w} px: Odustani has the focus at first");
     assert!(d.can_close(), "Esc closes it");
-    // Point 6: at most 480 px, inside a 400 px window.
+    // At most 480 px, inside a 400 px window.
     let b = d.compute_bounds(&window).unwrap();
     let sheet = dialog_named(&d, "k-confirm-list").unwrap();
     let sb = sheet.compute_bounds(&window).unwrap();
@@ -1265,22 +1375,23 @@ fn confirm_window_follows_the_picture(w: i32, h: i32) {
     assert!(inside(&ok, &window) && inside(&cancel, &window), "{w} px: buttons visible ({:?})", b);
     // Odustani (as Esc) writes nothing.
     cancel.downcast_ref::<gtk::Button>().unwrap().emit_clicked();
-    settle(400);
+    // A write would start with the click or when the dialog is closed; both are over then.
+    wait_for("the dialog to be closed", || !d.is_mapped());
+    settle_layout(&window);
     assert!(!ui.busy.get(), "nothing written");
     assert!(ui.has_changes(), "the changes stay collected");
     assert!(!d.is_mapped(), "closed");
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
-/// 4h point 3 (and 2): mixed changes in profile 1 while the mouse uses profile 4 (right of the
+/// Mixed changes in profile 1 while the mouse uses profile 4 (right of the
 /// picture): the orange profile warning, and under 6400 → 7000 that 6400 cannot come back.
 fn confirm_shows_warnings() {
     let window = adw::ApplicationWindow::builder().default_width(1265).default_height(900).resizable(false).build();
     window.set_focus_visible(false);
     let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(0));
     window.present();
-    settle(700);
+    settle_layout(&window);
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
         let p = &mut m.profiles[0];
         p.resolutions[3].dpi = Dpi::Single(7000);
@@ -1292,7 +1403,7 @@ fn confirm_shows_warnings() {
     let (base, edited) = (ui.base.borrow().clone().unwrap(), ui.edited.borrow().clone().unwrap());
     let ops = edit::diff(&base, &edited);
     mouse_card::on_apply(&ui);
-    settle(500);
+    settle_layout(&window);
     let (d, rows) = confirm_view::last().expect("opened");
     assert_eq!(rows.len(), ops.len(), "every change written has its row: {ops:?}");
     let warn = dialog_named(&d, "k-confirm-warning").expect("profile warning");
@@ -1307,27 +1418,26 @@ fn confirm_shows_warnings() {
     assert!(has_icon(g6.0.upcast_ref(), "aim") && has_icon(g6.0.upcast_ref(), "next"), "{}", g6.1);
     assert!(rows.iter().any(|r| r.1 == "Logo, svjetlina: iz 100% u 50%"), "{:?}", rows.iter().map(|r| &r.1).collect::<Vec<_>>());
     close_last();
-    // Point 5: a failed write is text in the same style, with "Vrati" when a first copy exists.
+    // A failed write is text in the same style, with "Vrati" when a first copy exists.
     mouse_card::show_test_failed_write(&ui, "ratbagd je prekinuo zapisivanje.");
-    settle(400);
+    settle_layout(&window);
     let (d, _) = confirm_view::last().unwrap();
     let t = page_text(d.upcast_ref());
     assert!(t.contains("Zapisivanje nije uspjelo do kraja.") && t.contains("ratbagd je prekinuo"), "{t}");
     assert!(dialog_named(&d, "k-confirm-message").unwrap().has_css_class("bad"));
     assert!(dialog_named(&d, "k-confirm-cancel").is_some());
     close_last();
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
-/// 4h point 5: "Vrati prvu kopiju" uses the same window for the mouse and the headset: the
+/// "Vrati prvu kopiju" uses the same window for the mouse and the headset: the
 /// device on top and "Vrati" with the hist icon.
 fn restore_uses_the_same_window() {
     let window = adw::ApplicationWindow::builder().default_width(1265).default_height(860).resizable(false).build();
     window.set_focus_visible(false);
     let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
     window.present();
-    settle(700);
+    settle_layout(&window);
     let copy = sample_g502();
     let mut now = copy.clone();
     now.profiles[3].resolutions[1].dpi = Dpi::Single(3000);
@@ -1336,7 +1446,7 @@ fn restore_uses_the_same_window() {
     let done = Rc::new(std::cell::Cell::new(false));
     let d2 = done.clone();
     confirm_view::show(&ui.window, &sheet, move || d2.set(true));
-    settle(400);
+    settle_layout(&window);
     let (d, rows) = confirm_view::last().unwrap();
     assert_eq!(rows.len(), 1, "rate comes back; 2950 cannot");
     assert!(has_icon(&dialog_named(&d, "k-confirm-device").unwrap(), "mouse"));
@@ -1346,7 +1456,8 @@ fn restore_uses_the_same_window() {
     let notes = dialog_named(&d, "k-confirm-notes").expect("what cannot come back");
     assert!(page_text(&notes).contains("2950 se ne može vratiti") && page_text(&notes).contains("Ostaje 3000"));
     ok.downcast_ref::<gtk::Button>().unwrap().emit_clicked();
-    settle(300);
+    wait_for("the restore to run", || done.get());
+    settle_layout(&window);
     assert!(done.get(), "Vrati runs the restore");
     // Headset.
     let cur = fake_state();
@@ -1354,25 +1465,24 @@ fn restore_uses_the_same_window() {
     saved.sidetone = Some(cur.sidetone.unwrap_or(0).wrapping_add(20) % 100);
     let sheet = lhub::confirm::headset_restore_sheet(&cur, &saved);
     confirm_view::show(&ui.window, &sheet, || {});
-    settle(400);
+    settle_layout(&window);
     let (d, rows) = confirm_view::last().unwrap();
     assert_eq!(rows.len(), 1);
     assert!(rows[0].1.starts_with("Vlastiti glas: iz "), "{}", rows[0].1);
     assert!(has_icon(&dialog_named(&d, "k-confirm-device").unwrap(), "head"));
     assert!(has_icon(&dialog_named(&d, "k-confirm-ok").unwrap(), "hist"));
     close_last();
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
-/// 4h point 6: with many changes only the list scrolls; the buttons and the profile warning stay
+/// With many changes only the list scrolls; the buttons and the profile warning stay
 /// visible, also in a 400 px window.
 fn long_list_scrolls_buttons_stay(w: i32, h: i32) {
     let window = adw::ApplicationWindow::builder().default_width(w).default_height(h).resizable(false).build();
     window.set_focus_visible(false);
     let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
     window.present();
-    settle(700);
+    settle_layout(&window);
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
         for pi in [1usize, 4] {
             let p = &mut m.profiles[pi];
@@ -1385,7 +1495,7 @@ fn long_list_scrolls_buttons_stay(w: i32, h: i32) {
     }
     let n = edit::diff(ui.base.borrow().as_ref().unwrap(), ui.edited.borrow().as_ref().unwrap()).len();
     mouse_card::on_apply(&ui);
-    settle(600);
+    settle_layout(&window);
     let (d, rows) = confirm_view::last().unwrap();
     assert_eq!(rows.len(), n, "{w}x{h}: every change has its row");
     let scroll = dialog_named(&d, "k-confirm-list").unwrap().downcast::<gtk::ScrolledWindow>().unwrap();
@@ -1402,18 +1512,17 @@ fn long_list_scrolls_buttons_stay(w: i32, h: i32) {
     let tips: Vec<String> = all.iter().filter_map(|x| x.tooltip_text().map(|t| t.to_string())).collect();
     assert!(tips.iter().filter(|t| *t == "Profil 2").count() >= 2 && tips.iter().any(|t| t == "Profil 5"), "{tips:?}");
     close_last();
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
-/// 4g points 1 and 2: profile 4, level 2 (2950, not on libratbag's list) is marked, cannot be
+/// Profile 4, level 2 (2950, not on libratbag's list) is marked, cannot be
 /// dragged, typed or switched off until "Otključaj" in its row; after that it can.
 fn special_value_is_locked_until_unlocked() {
     let window = adw::ApplicationWindow::builder().default_width(1265).default_height(1000).resizable(false).build();
     window.set_focus_visible(false);
     let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 1, level: 1 }), Some(3));
     window.present();
-    settle(800);
+    settle_layout(&window);
     ui.open_level.set(Some(1));
     mouse_card::refresh(&ui);
     settle(150);
@@ -1466,8 +1575,7 @@ fn special_value_is_locked_until_unlocked() {
     settle(100);
     assert!(!mouse_named(&ui, "k-lvl-unlock").is_visible());
     assert!(mouse_named(&ui, "k-lvl-off").is_sensitive());
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
 fn sized_window(w: i32, h: i32) -> adw::ApplicationWindow {
@@ -1482,7 +1590,7 @@ fn headset_window() -> (adw::ApplicationWindow, Rc<Ui>) {
     *ui.g733.borrow_mut() = Some(Ok(fake_state()));
     headset_card::render(&ui);
     window.present();
-    settle(500);
+    settle_layout(&window);
     (window, ui)
 }
 
@@ -1509,15 +1617,15 @@ fn read_on_slowly() -> (HeadsetStatus, Result<g733::G733State, ReadError>) {
     read_on()
 }
 
-/// 4i point 1: the quiet check greys the page when the headset goes off, loads the settings when
+/// The quiet check greys the page when the headset goes off, loads the settings when
 /// it is back, and never reads during a write, a drag or while another page is open.
 fn headset_check_sees_off_and_on() {
     let (window, ui) = headset_window();
     assert!(headset_card::poll_with(&ui, read_off));
-    settle(200);
+    headset_done(&ui);
     assert_eq!(headset_card::look(), (true, false), "off: grey, no battery");
     assert!(headset_card::poll_with(&ui, read_on));
-    settle(200);
+    headset_done(&ui);
     assert_eq!(headset_card::look(), (false, true), "back on");
     assert!(page_text(ui.hs_page.upcast_ref()).contains("41"), "battery read again");
     assert_eq!(named(&ui, "k-sidetone").downcast::<gtk::Scale>().unwrap().value(), 40.0, "settings loaded again");
@@ -1532,8 +1640,7 @@ fn headset_check_sees_off_and_on() {
     ui.rail_mouse.set_active(true);
     assert!(!headset_card::poll_with(&ui, read_on), "not on the other page");
     assert_eq!(headset_card::polls(), polls);
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
 /// A slider grabbed while a quiet check is already reading stays under the pointer.
@@ -1543,15 +1650,16 @@ fn headset_check_leaves_a_held_slider() {
     assert!(headset_card::poll_with(&ui, read_on_slowly));
     headset_card::set_dragging(true);
     slider.set_value(77.0);
-    settle(400);
+    headset_done(&ui);
+    // The read is over; anything it left for later would run within this.
+    settle(100);
     assert_eq!(slider.value(), 77.0, "the value under the pointer stays");
     assert!(!ui.headset_busy.get(), "the check ended");
     headset_card::set_dragging(false);
     assert!(headset_card::poll_with(&ui, read_on));
-    settle(200);
+    headset_done(&ui);
     assert_eq!(slider.value(), 40.0, "the next check shows the headset's value");
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
 /// A slider moved, or "Vrati" confirmed, while a quiet check is reading: both are sent right after
@@ -1564,7 +1672,7 @@ fn headset_check_loses_no_request() {
     slider.set_value(77.0);
     headset_card::run(&ui, vec![g733::Change::Sidetone(77)]);
     assert!(headset_card::take_sent().is_empty(), "nothing goes out during the read");
-    settle(400);
+    headset_done(&ui);
     assert_eq!(slider.value(), 77.0);
     assert_eq!(headset_card::take_sent(), ["[Sidetone(77)]"]);
 
@@ -1573,30 +1681,32 @@ fn headset_check_loses_no_request() {
     headset_card::run(&ui, vec![g733::Change::Sidetone(10)]);
     headset_card::restore(&ui, first_copy());
     headset_card::run(&ui, vec![g733::Change::Sidetone(33)]);
-    settle(400);
+    headset_done(&ui);
+    // What waits must not go out yet; a wrong send would come within this.
+    settle(100);
     assert_eq!(headset_card::take_sent(), ["vraćanje"]);
     // The end of that request (here: of the next check) sends what still waits.
     assert!(headset_card::poll_with(&ui, read_on));
-    settle(200);
+    headset_done(&ui);
     assert_eq!(headset_card::take_sent(), ["[Sidetone(33)]"]);
     assert!(headset_card::poll_with(&ui, read_on));
-    settle(200);
-    assert!(headset_card::take_sent().is_empty(), "sent once");
-    window.close();
+    headset_done(&ui);
+    // Nothing may be sent a second time; it would come within this.
     settle(100);
+    assert!(headset_card::take_sent().is_empty(), "sent once");
+    close_window(&window);
 }
 
 /// Switched off, the grey page shows what the headset had last, not what it had at the start.
 fn headset_off_keeps_the_last_values() {
     let (window, ui) = headset_window();
     assert!(headset_card::poll_with(&ui, read_on));
-    settle(200);
+    headset_done(&ui);
     assert!(headset_card::poll_with(&ui, read_off));
-    settle(200);
+    headset_done(&ui);
     assert_eq!(headset_card::look(), (true, false));
     assert_eq!(named(&ui, "k-sidetone").downcast::<gtk::Scale>().unwrap().value(), 40.0);
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
 /// Started a second time, the application shows the window it has and opens no other.
@@ -1607,8 +1717,7 @@ fn second_start_shows_the_open_window() {
     let window = adw::ApplicationWindow::builder().application(&app).build();
     assert!(crate::show_open_window(&app));
     assert_eq!(app.windows().len(), 1);
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
 /// While ratbagd holds values that did not reach the mouse, the page says so and nothing can be
@@ -1617,14 +1726,14 @@ fn unwritten_values_are_said_and_stop_writing() {
     let window = sized_window(1265, 1000);
     let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
     window.present();
-    settle(300);
+    settle_layout(&window);
     let mut m = sample_g502();
     m.unwritten = vec![1];
     mouse_card::set_mouse_status(&ui, MouseStatus::Ready(m), true);
     assert!(page_text(ui.result.upcast_ref()).contains("Odspoji miš"));
     ui.edited.borrow_mut().as_mut().unwrap().profiles[1].report_rate = Some(500);
     mouse_card::on_apply(&ui);
-    settle(300);
+    settle_layout(&window);
     let (d, rows) = confirm_view::last().unwrap();
     assert!(rows.is_empty() && dialog_named(&d, "k-confirm-ok").is_none(), "only a message, no way to write");
     assert!(page_text(d.upcast_ref()).contains("Odspoji miš"));
@@ -1645,8 +1754,7 @@ fn unwritten_values_are_said_and_stop_writing() {
     // Nothing was waiting: the message simply goes.
     mouse_card::set_mouse_status(&ui, MouseStatus::Ready(sample_g502()), true);
     assert!(!ui.result.is_visible());
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
 /// "Vrati" with a copy of the state the tests start from, in green.
@@ -1663,38 +1771,39 @@ fn place(ui: &Rc<Ui>, key: &str) -> (i32, i32, i32, i32) {
     (b.x().round() as i32, b.y().round() as i32, b.width().round() as i32, b.height().round() as i32)
 }
 
-/// 4i point 2: the warning about another profile comes and goes without moving anything.
+/// The warning about another profile comes and goes without moving anything.
 fn profile_warning_moves_nothing() {
     for w in [1265, 400] {
         let window = sized_window(w, 860);
         let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
         window.present();
-        settle(500);
+        settle_layout(&window);
         assert!(!ui.mouse.banner_visible());
         let keys = ["k-prof-0", "k-prof-4", "k-btn-0", "k-btn-6"];
         let before = keys.map(|k| place(&ui, k));
         mouse_named(&ui, "k-prof-1").downcast::<gtk::Button>().unwrap().emit_clicked();
-        settle(200);
+        // A move would come with this layout; wait until it rests.
+        settle_layout(&window);
         assert!(ui.mouse.banner_visible());
         assert_eq!(keys.map(|k| place(&ui, k)), before, "{w} px: nothing moved");
-        window.close();
-        settle(100);
+        close_window(&window);
     }
 }
 
-/// 4i point 3: the cross and the check mark stand at the same place for every effect, and their
+/// The cross and the check mark stand at the same place for every effect, and their
 /// coming moves nothing.
 fn apply_buttons_keep_their_place() {
     for w in [1265, 400] {
         let window = sized_window(w, 1000);
         let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
         window.present();
-        settle(500);
+        settle_layout(&window);
         let keys = ["k-prof-0", "k-btn-0", "k-btn-6", "k-led-zone-0", "k-actions-slot"];
         let before = keys.map(|k| place(&ui, k));
         ui.edited.borrow_mut().as_mut().unwrap().profiles[3].report_rate = Some(500);
         mouse_card::refresh(&ui);
-        settle(200);
+        // Here and below a move would come with the layout; wait until it rests.
+        settle_layout(&window);
         assert!(ui.mouse.actions.is_visible());
         assert_eq!(keys.map(|k| place(&ui, k)), before, "{w} px: nothing moved");
         let slot = place(&ui, "k-actions-slot");
@@ -1702,19 +1811,18 @@ fn apply_buttons_keep_their_place() {
         assert_eq!(apply.0 + apply.2, slot.0 + slot.2, "{w} px: at the right end");
         for effect in ["off", "sun", "wave", "cyc"] {
             mouse_named(&ui, &format!("k-led-mode-{effect}")).downcast::<gtk::Button>().unwrap().emit_clicked();
-            settle(200);
+            settle_layout(&window);
             let now = place(&ui, "k-apply");
             assert_eq!(now.0 + now.2, apply.0 + apply.2, "{w} px, {effect}: same right edge");
             if w >= crate::WIDE_FROM {
                 assert_eq!(now.1, apply.1, "{effect}: same height");
             }
         }
-        window.close();
-        settle(100);
+        close_window(&window);
     }
 }
 
-/// 4i point 5: a click on the zone already picked opens the colour picker; the third circle is gone.
+/// A click on the zone already picked opens the colour picker; the third circle is gone.
 fn picked_zone_opens_the_colour_picker() {
     let ui = mouse_ui(LiveState::Known(Live { profile: 3, level: 1 }), Some(3));
     let asked = Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -1746,7 +1854,7 @@ fn confirm_follows_window_size() {
     let window = sized_window(1265, 1000);
     let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
     window.present();
-    settle(500);
+    settle_layout(&window);
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
         for pi in [1usize, 3] {
             m.profiles[pi].report_rate = Some(500);
@@ -1755,7 +1863,7 @@ fn confirm_follows_window_size() {
         }
     }
     mouse_card::on_apply(&ui);
-    settle(500);
+    settle_layout(&window);
     let (d, _) = confirm_view::last().unwrap();
     let list = dialog_named(&d, "k-confirm-list").unwrap().downcast::<gtk::ScrolledWindow>().unwrap();
     let scrolls = || list.vadjustment().upper() > list.vadjustment().page_size() + 1.0;
@@ -1763,7 +1871,8 @@ fn confirm_follows_window_size() {
     assert!(!scrolls(), "all of it fits at first");
     for (w, h, fits) in [(1265, 560, false), (1265, 1000, true), (400, 860, false), (1265, 1000, true)] {
         window.set_default_size(w, h);
-        settle(700);
+        wait_for("the asked size", || (window.width(), window.height()) == (w, h));
+        settle_layout(&window);
         assert_eq!((window.width(), window.height()), (w, h), "window has the asked size");
         for key in ["k-confirm-ok", "k-confirm-cancel", "k-confirm-warning"] {
             assert!(inside(&dialog_named(&d, key).unwrap(), &window), "{w}x{h}: {key} visible");
@@ -1777,8 +1886,7 @@ fn confirm_follows_window_size() {
         }
     }
     close_last();
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
 /// The scroll bar, also in its wide form under the pointer, never lies over the check mark.
@@ -1788,15 +1896,16 @@ fn scrollbar_stays_off_the_buttons(w: i32, h: i32) {
     ui.edited.borrow_mut().as_mut().unwrap().profiles[3].report_rate = Some(500);
     mouse_card::refresh(&ui);
     window.present();
-    settle(500);
+    settle_layout(&window);
     let bar = ui.mouse_scroll.vscrollbar();
     bar.add_css_class("hovering");
+    // The bar widens with an animation; the check mark must stay clear of it all the way, so
+    // the whole of it is waited out.
     settle(400);
     let b = bar.compute_bounds(&window).unwrap();
     let apply = place(&ui, "k-apply");
     assert!((apply.0 + apply.2) as f32 <= b.x() + 0.5, "{w}x{h}: check mark ends at {}, scroll bar starts at {}", apply.0 + apply.2, b.x());
-    window.close();
-    settle(100);
+    close_window(&window);
 }
 
 /// Holes found on 2026-12-29 and closed since.
@@ -1843,11 +1952,10 @@ fn colour_then_effect_keeps_both() -> Result<(), String> {
     assert!(headset_card::poll_with(&ui, read_on_slowly));
     named(&ui, &format!("k-hs-picker-{zone}")).downcast::<gtk::Button>().unwrap().emit_clicked();
     named(&ui, &format!("k-hs-effect-{zone}-{effect}")).downcast::<gtk::Button>().unwrap().emit_clicked();
-    settle(400);
+    headset_done(&ui);
     view::set_pick_hook(None);
     let sent = headset_card::take_sent().join(" ");
-    window.close();
-    settle(100);
+    close_window(&window);
     let last = format!("{:?}", g733::Change::Light { zone, light: want, persist: false });
     if sent.ends_with(&format!("{last}]")) { Ok(()) } else { Err(format!("zadnje poslano nije crvena s novim efektom:\n  poslano {sent}\n  treba {last}")) }
 }
@@ -1859,10 +1967,11 @@ fn back_to_the_old_value_is_sent() -> Result<(), String> {
     for key in ["k-autooff-15", "k-autooff-30"] {
         named(&ui, key).downcast::<gtk::Button>().unwrap().emit_clicked();
     }
-    settle(400);
-    let sent = headset_card::take_sent().join(" ");
-    window.close();
+    headset_done(&ui);
+    // "Nothing sent" also passes: give a wrong send time to show.
     settle(100);
+    let sent = headset_card::take_sent().join(" ");
+    close_window(&window);
     if sent.is_empty() || sent.ends_with("AutoOff(30)]") { Ok(()) } else { Err(format!("slušalice ostaju na 15 umjesto 30, poslano {sent}")) }
 }
 
@@ -1879,8 +1988,7 @@ fn end_of_a_write_leaves_a_held_slider() -> Result<(), String> {
     headset_card::render(&ui);
     let v = slider.value();
     headset_card::set_dragging(false);
-    window.close();
-    settle(100);
+    close_window(&window);
     check(v == 77.0, format!("klizač pod pokazivačem skoči sa 77 na {v}"))
 }
 
@@ -1888,12 +1996,11 @@ fn restore_error_stays_when_back_on() -> Result<(), String> {
     let (window, ui) = headset_window();
     headset_card::show_test_error(&ui, "Vraćanje je stalo.");
     assert!(headset_card::poll_with(&ui, read_off));
-    settle(200);
+    headset_done(&ui);
     assert!(headset_card::poll_with(&ui, read_on));
-    settle(200);
+    headset_done(&ui);
     let text = page_text(ui.hs_page.upcast_ref());
-    window.close();
-    settle(100);
+    close_window(&window);
     check(text.contains("Vraćanje je stalo."), "poruka nestane bez klika")
 }
 
@@ -1913,10 +2020,9 @@ fn off_and_on_keeps_the_colour() -> Result<(), String> {
     }
     ui.headset_busy.set(false);
     assert!(headset_card::poll_with(&ui, read_on));
-    settle(200);
+    headset_done(&ui);
     let sent = headset_card::take_sent().join(" ");
-    window.close();
-    settle(100);
+    close_window(&window);
     let steady = format!("{:?}", g733::build_light(g733::EFFECT_STATIC, (255, 0, 0), 0, 0));
     check(sent.contains(&steady) && sent.ends_with(&format!("{:?}, persist: false }}]", red)), format!("poslano {sent}"))
 }
@@ -1931,7 +2037,7 @@ fn save_stays_when_a_zone_failed() -> Result<(), String> {
     let bad = g733::Outcome { error: Some("ne".into()), ..Default::default() };
     headset_card::lights_written(&ui, &store, &[good.clone(), bad]);
     let half = headset_card::save_visible();
-    headset_card::lights_written(&ui, &store, &[good.clone()]);
+    headset_card::lights_written(&ui, &store, std::slice::from_ref(&good));
     let gone = headset_card::save_visible();
     headset_card::lights_written(&ui, &store, &[good.clone(), good]);
     let all = headset_card::save_visible();
@@ -1940,8 +2046,7 @@ fn save_stays_when_a_zone_failed() -> Result<(), String> {
     mixed.insert(0, g733::Change::Light { zone: s.lights[0].0, light: s.lights[0].1.clone(), persist: false });
     headset_card::lights_written(&ui, &mixed, &vec![g733::Outcome::default(); mixed.len()]);
     let all = all || headset_card::save_visible();
-    window.close();
-    settle(100);
+    close_window(&window);
     check(half && gone && !all, format!("druga zona nije uspjela: {half}, slušalice ugašene: {gone}, sve spremljeno: {all}"))
 }
 
@@ -1956,8 +2061,7 @@ fn one_band_keeps_the_curve_being_written() -> Result<(), String> {
     let sent = headset_card::take_sent().join(" ");
     headset_card::set_band(&ui, None, 0, 1.0);
     let after = headset_card::take_sent().join(" ");
-    window.close();
-    settle(100);
+    close_window(&window);
     check(sent == "[Eq([7, 6, 4, 2, 0, 3, 0, 0, 0, 0])]" && after == "[Eq([1, -3, -2, -1, 0, 2, 4, 5, 4, 2])]", format!("poslano {sent}, poslije {after}"))
 }
 
@@ -1972,8 +2076,7 @@ fn storing_during_a_restore_stores_the_copy() -> Result<(), String> {
     headset_card::finish(&ui, true); // sends "Vrati"
     headset_card::finish(&ui, true); // and then what waited
     let sent = headset_card::take_sent();
-    window.close();
-    settle(100);
+    close_window(&window);
     check(sent.len() == 2 && sent[0] == "vraćanje" && sent[1].matches("params: [0, 255, 0, ").count() == 2 && sent[1].matches("persist: true").count() == 2, format!("{sent:?}"))
 }
 
@@ -1982,24 +2085,23 @@ fn earlier_error_stays_behind_what_waited() -> Result<(), String> {
     let text = |ui: &Rc<Ui>| page_text(ui.hs_result.upcast_ref());
     let off = g733::Outcome { error: Some("Slušalice su ugašene.".into()), offline: true, ..Default::default() };
     headset_card::show_test_error(&ui, "Vraćanje je stalo.");
-    headset_card::show_outcomes(&ui, &[off.clone()], false, true);
+    headset_card::show_outcomes(&ui, std::slice::from_ref(&off), false, true);
     let both = text(&ui);
     assert!(headset_card::poll_with(&ui, read_off));
-    settle(200);
+    headset_done(&ui);
     assert!(headset_card::poll_with(&ui, read_on));
-    settle(200);
+    headset_done(&ui);
     let kept = text(&ui);
     // Only "they are off": goes by itself. A success on its own takes the old error away.
     headset_card::show_test_success(&ui);
     let gone = !ui.hs_result.is_visible();
     headset_card::show_outcomes(&ui, &[off], false, false);
     assert!(headset_card::poll_with(&ui, read_off));
-    settle(200);
+    headset_done(&ui);
     assert!(headset_card::poll_with(&ui, read_on));
-    settle(200);
+    headset_done(&ui);
     let off_gone = !ui.hs_result.is_visible();
-    window.close();
-    settle(100);
+    close_window(&window);
     check(both.contains("stalo") && both.contains("ugašene") && kept.contains("stalo") && gone && off_gone, format!("{both} / {kept} / {gone} / {off_gone}"))
 }
 
@@ -2011,10 +2113,11 @@ fn started_again_while_closing_stays_open() -> Result<(), String> {
     settle(30);
     let hidden = !window.is_visible();
     window.present();
-    settle(500);
+    headset_done(&ui);
+    // The window must stay: a wrong close comes from a 50 ms timer, so several of them pass.
+    settle(200);
     let open = window.is_visible() && gtk::Window::list_toplevels().iter().any(|w| w == window.upcast_ref::<gtk::Widget>());
-    window.close();
-    settle(100);
+    close_window(&window);
     check(hidden && open, format!("skriven: {hidden}, opet otvoren: {open}"))
 }
 
@@ -2027,8 +2130,7 @@ fn wheel_does_not_move_headset_sliders() -> Result<(), String> {
             with_wheel.push(key);
         }
     }
-    window.close();
-    settle(100);
+    close_window(&window);
     check(with_wheel.is_empty(), format!("kotačić pomiče {with_wheel:?}"))
 }
 
@@ -2040,13 +2142,14 @@ fn closing_waits_for_the_write() -> Result<(), String> {
     assert!(headset_card::poll_with(&ui, read_on_slowly));
     headset_card::run(&ui, vec![g733::Change::Sidetone(77)]);
     window.close();
+    // Still there after the closing timer (50 ms) has had its turn.
     settle(50);
     let hidden = !window.is_visible() && open();
     let mut early = false;
-    for _ in 0..50 {
-        settle(10);
+    wait_for("the window to be destroyed", || {
         early |= !open() && ui.headset_busy.get();
-    }
+        !open()
+    });
     let sent = headset_card::take_sent();
     check(hidden && !early && !open() && sent == ["[Sidetone(77)]"], format!("skriven: {hidden}, prerano: {early}, zatvoren: {}, poslano: {sent:?}", !open()))
 }
@@ -2149,16 +2252,16 @@ fn reading_again_waits_for_an_open_dialog() -> Result<(), String> {
     let window = sized_window(1265, 1000);
     let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
     window.present();
-    settle(300);
+    settle_layout(&window);
     ui.edited.borrow_mut().as_mut().unwrap().profiles[1].report_rate = Some(500);
     mouse_card::on_apply(&ui);
-    settle(300);
+    settle_layout(&window);
     crate::reload_mouse(ui.clone());
     let started = ui.busy.get();
-    settle(300);
+    // A read that did start is let finish.
+    wait_for("the mouse to be read", || !ui.busy.get());
     close_last();
-    window.close();
-    settle(100);
+    close_window(&window);
     check(!started, "čitanje krene ispod otvorene potvrde")
 }
 
