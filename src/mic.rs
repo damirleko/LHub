@@ -209,7 +209,7 @@ fn output(runner: &dyn CommandRunner, program: &str, args: &[&str]) -> Result<Cm
 }
 
 /// As `output`, and a failed command is an error.
-fn run(runner: &dyn CommandRunner, program: &str, args: &[&str]) -> Result<String, String> {
+pub(crate) fn run(runner: &dyn CommandRunner, program: &str, args: &[&str]) -> Result<String, String> {
     let out = output(runner, program, args)?;
     if out.success {
         Ok(out.stdout)
@@ -231,16 +231,16 @@ fn unit_is(runner: &dyn CommandRunner, question: &str, answer: &str) -> Result<b
     Ok(output(runner, "systemctl", &["--user", question, SERVICE])?.stdout.trim() == answer)
 }
 
-fn sources(runner: &dyn CommandRunner) -> Result<Vec<String>, String> {
+pub(crate) fn sources(runner: &dyn CommandRunner) -> Result<Vec<String>, String> {
     let list = run(runner, "pactl", &["list", "short", "sources"])?;
     Ok(list.lines().filter_map(|l| l.split('\t').nth(1)).map(str::to_string).collect())
 }
 
-fn headset_source(sources: &[String]) -> Option<&String> {
+pub(crate) fn headset_source(sources: &[String]) -> Option<&String> {
     sources.iter().find(|s| s.starts_with("alsa_input.") && s.contains("G733") && !s.ends_with(".monitor"))
 }
 
-fn default_source(runner: &dyn CommandRunner) -> Result<String, String> {
+pub(crate) fn default_source(runner: &dyn CommandRunner) -> Result<String, String> {
     Ok(run(runner, "pactl", &["get-default-source"])?.trim().to_string())
 }
 

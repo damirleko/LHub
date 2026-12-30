@@ -18,6 +18,7 @@ pub mod keys;
 pub mod labels;
 pub mod levels;
 pub mod mic;
+pub mod mic_live;
 pub mod mouse;
 pub mod onboard;
 pub mod watch;

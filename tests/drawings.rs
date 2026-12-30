@@ -65,7 +65,7 @@ fn headset_lower_leds_take_zone_0_and_upper_zone_1() {
     let mut f = FakeG733::new();
     f.zones[0].3 = [0x00, 0xFF, 0x80, 0x00, 0, 0, 0, 0, 0, 0]; // zone 0 (lower), static
     let s = g733::read_state(&mut Hidpp::new(f)).unwrap();
-    let svg = art::headset_svg(Some(&s));
+    let svg = art::headset_svg(Some(&s), None);
     let lower = art::hex(s.light(0).unwrap().color());
     let upper = art::hex(s.light(1).unwrap().color());
     assert_ne!(lower, upper);
@@ -78,11 +78,11 @@ fn headset_lower_leds_take_zone_0_and_upper_zone_1() {
     // Black = off, only that zone; switched off = both off.
     let mut black = s.clone();
     black.lights[0].1 = black.lights[0].1.with_color((0, 0, 0));
-    let svg = art::headset_svg(Some(&black));
+    let svg = art::headset_svg(Some(&black), None);
     assert!(group(&svg, "zona-donje").contains(art::ZONE_OFF));
     assert!(!has_glow(&svg, "zona-donje"));
     assert!(has_glow(&svg, "zona-gornje"));
-    let svg = art::headset_svg(None);
+    let svg = art::headset_svg(None, None);
     for id in ["zona-gornje", "zona-donje"] {
         assert!(group(&svg, id).contains(&format!("stroke=\"{}\"", art::ZONE_OFF)), "{id}");
         assert!(!has_glow(&svg, id), "{id}");
@@ -109,7 +109,7 @@ fn headset_strip_is_one_line_per_earcup() {
     for (zone, light) in &mut s.lights {
         *light = light.with_color(if *zone == 0 { (0, 0, 255) } else { (255, 0, 0) });
     }
-    let lit = art::headset_svg(Some(&s));
+    let lit = art::headset_svg(Some(&s), None);
     for (id, colour) in [("zona-gornje", "#FF0000"), ("zona-donje", "#0000FF")] {
         // Glow and line, on the left and on the right cup: no shorter pieces.
         assert_eq!(lines(zone(&lit, id)), [LEFT, RIGHT, LEFT, RIGHT], "{id}");
@@ -130,7 +130,7 @@ fn headset_strip_is_one_line_per_earcup() {
                 *light = light.with_color((0, 0, 0));
             }
         }
-        let svg = art::headset_svg(Some(&one));
+        let svg = art::headset_svg(Some(&one), None);
         assert_eq!(lines(zone(&svg, id)), [LEFT, RIGHT], "{id} off: the line stays, its glow goes");
         assert!(group(&svg, id).contains(art::ZONE_OFF), "{id}");
         assert!(!has_glow(&svg, id), "{id}");
@@ -229,4 +229,16 @@ fn close_dots_are_kept_apart_and_can_each_be_picked() {
     assert_eq!(art::dot_at(&out, 700.0, 18.0), None, "nothing between dots");
     // Order is kept: a smaller value stays left.
     assert!(out[0] < out[1] && out[1] < out[2]);
+}
+
+/// The microphone is lit red when muted and green when live; unknown leaves the drawing as it is.
+#[test]
+fn headset_microphone_light() {
+    let unknown = art::headset_svg(None, None);
+    assert!(!unknown.contains("mikrofon-svjetlo"));
+    for (muted, colour) in [(true, "#FF5A4D"), (false, "#86D993")] {
+        let svg = art::headset_svg(None, Some(muted));
+        assert!(group(&svg, "mikrofon-svjetlo").contains(&format!("stroke=\"{colour}\"")));
+        assert!(svg.ends_with("</g></svg>") && svg.len() > unknown.len());
+    }
 }

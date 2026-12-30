@@ -6,7 +6,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -1024,6 +1024,101 @@ fn clean_mic_works_with_the_headset_off() {
     assert!(sw.is_sensitive() && sc.is_sensitive());
 }
 
+/// What the fake listener says, and how many are listening.
+static FAKE_MUTED: Mutex<Option<bool>> = Mutex::new(None);
+static LISTENING: AtomicUsize = AtomicUsize::new(0);
+
+pub fn fake_listen() -> headset_card::Feed {
+    struct Listening;
+    impl Drop for Listening {
+        fn drop(&mut self) {
+            LISTENING.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    LISTENING.fetch_add(1, Ordering::SeqCst);
+    let held = Listening;
+    Box::new(move || {
+        let _ = &held;
+        *FAKE_MUTED.lock().unwrap()
+    })
+}
+
+/// The red or green light and the sign under the drawn microphone, and nothing when unknown.
+fn mic_light_shows_muted_live_and_nothing(w: i32, h: i32) {
+    *FAKE_MUTED.lock().unwrap() = None;
+    let window = sized_window(w, h);
+    let ui = build_ui(window.clone(), "slusalice", true, false);
+    *ui.g733.borrow_mut() = Some(Ok(fake_state()));
+    headset_card::render(&ui);
+    window.present();
+    wait_for("the asked size", || (window.width(), window.height()) == (w, h));
+    settle_layout(&window);
+    let sign = view::find_named(ui.hs_page.upcast_ref(), "hs-mic-sign").expect("a place for the sign");
+    assert!(!sign.is_visible(), "unknown: nothing");
+    let presets = view::find_named(ui.hs_page.upcast_ref(), "hs-presets").unwrap();
+    let before = presets.compute_bounds(&window).unwrap();
+    for (muted, icon, text) in [(true, "micoff", "Mikrofon je ugašen"), (false, "mic", "Mikrofon je uključen")] {
+        *FAKE_MUTED.lock().unwrap() = Some(muted);
+        wait_until("the sign", || sign.is_visible() && tip(&sign) == text);
+        settle_layout(&window);
+        assert!(has_icon(&sign, icon), "{text}");
+        let b = sign.compute_bounds(&window).unwrap();
+        assert!(b.width() >= 22.0 && b.width() <= 35.0, "{b:?}");
+        assert!(b.y() + b.height() <= presets.compute_bounds(&window).unwrap().y(), "{w}x{h}: above the presets");
+        let stage = view::find_named(ui.hs_page.upcast_ref(), "hs-stage").unwrap();
+        let mut tiles = Vec::new();
+        all_widgets(&stage, &mut tiles);
+        for t in tiles.iter().filter(|t| t.has_css_class("hstile")) {
+            assert!(t.compute_bounds(&window).unwrap().intersection(&b).is_none(), "{w}x{h}: over a tile");
+        }
+        assert_eq!(presets.compute_bounds(&window).unwrap(), before, "nothing moves");
+    }
+    *FAKE_MUTED.lock().unwrap() = None;
+    wait_until("unknown again", || !sign.is_visible());
+    close_window(&window);
+}
+
+/// It listens only while the headset page can be seen and the headset is on.
+fn mic_is_heard_only_while_the_page_is_seen() {
+    *FAKE_MUTED.lock().unwrap() = Some(true);
+    // Windows of the checks before are closed: nothing listens for them any more.
+    wait_until("no listener", || LISTENING.load(Ordering::SeqCst) == 0);
+    let (window, ui) = headset_window();
+    let listening = |n: usize| {
+        wait_until("listening to change", || LISTENING.load(Ordering::SeqCst) == n);
+        // One that should not start would do so within this.
+        settle(250);
+        assert_eq!(LISTENING.load(Ordering::SeqCst), n);
+    };
+    let sign = || view::find_named(ui.hs_page.upcast_ref(), "hs-mic-sign").unwrap();
+    listening(1);
+    assert!(sign().is_visible());
+
+    ui.rail_mouse.set_active(true);
+    listening(0);
+    ui.rail_head.set_active(true);
+    listening(1);
+
+    window.set_visible(false);
+    assert_eq!(LISTENING.load(Ordering::SeqCst), 0, "at once");
+    listening(0);
+    window.set_visible(true);
+    listening(1);
+
+    assert!(headset_card::poll_with(&ui, read_off));
+    headset_done(&ui);
+    listening(0);
+    assert!(!sign().is_visible(), "headset off: nothing, though the sound said muted");
+    assert!(headset_card::poll_with(&ui, read_on));
+    headset_done(&ui);
+    listening(1);
+    wait_until("the sign", || sign().is_visible());
+
+    close_window(&window);
+    assert_eq!(LISTENING.load(Ordering::SeqCst), 0);
+    *FAKE_MUTED.lock().unwrap() = None;
+}
+
 fn clean_mic_without_the_package() {
     let (ui, sw, sc) = mic_ui(false, Some(Ok(fake_state())));
     assert!(!sw.is_sensitive() && !sc.is_sensitive());
@@ -1330,6 +1425,10 @@ const CHECKS: &[(&str, fn())] = checks! {
     arrow_then_tab_still_sends();
     other_headset_sliders_keep_focus_while_writing();
     my_eq_that_cannot_be_saved_is_said();
+    // The light on the microphone.
+    mic_light_shows_muted_live_and_nothing(1265, 1000);
+    mic_light_shows_muted_live_and_nothing(1265, 600);
+    mic_is_heard_only_while_the_page_is_seen();
 };
 
 /// `LHUB_TEST_PART=2/4`: only the second quarter of the checks (counted from 1); without it, all.
