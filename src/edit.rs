@@ -491,9 +491,39 @@ pub fn validate(base: &Mouse, edited: &Mouse) -> Vec<String> {
     errs
 }
 
+/// What `expected` has and `actual` does not report at all (`diff` only compares what both have).
+fn missing_parts(expected: &Mouse, actual: &Mouse) -> Vec<String> {
+    let mut out = Vec::new();
+    for p in &expected.profiles {
+        let title = labels::profile_title(p.index);
+        let Some(a) = actual.profiles.iter().find(|a| a.index == p.index) else {
+            out.push(format!("{title}: miš ga više ne javlja."));
+            continue;
+        };
+        let mut gone = Vec::new();
+        if p.report_rate.is_some() && a.report_rate.is_none() {
+            gone.push("brzinu javljanja");
+        }
+        if p.resolutions.iter().any(|r| !a.resolutions.iter().any(|x| x.index == r.index)) {
+            gone.push("DPI razine");
+        }
+        if p.buttons.iter().any(|b| !a.buttons.iter().any(|x| x.index == b.index)) {
+            gone.push("tipke");
+        }
+        if p.leds.iter().any(|l| !a.leds.iter().any(|x| x.index == l.index)) {
+            gone.push("svjetla");
+        }
+        if !gone.is_empty() {
+            out.push(format!("{title}: miš više ne javlja {}.", gone.join(", ")));
+        }
+    }
+    out
+}
+
 /// Compares the expected state with what the mouse reports. Empty = everything matches.
 pub fn verify(expected: &Mouse, actual: &Mouse) -> Vec<String> {
-    diff(actual, expected)
+    let mut found = missing_parts(expected, actual);
+    found.extend(diff(actual, expected)
         .iter()
         .map(|op| {
             if let WriteOp::ButtonMapping { profile, button, mapping } = op {
@@ -521,8 +551,8 @@ pub fn verify(expected: &Mouse, actual: &Mouse) -> Vec<String> {
                 line.new,
                 line.old
             )
-        })
-        .collect()
+        }));
+    found
 }
 
 fn mapping_value(m: &Mapping) -> Option<PropValue> {
@@ -772,7 +802,8 @@ fn write_keeping_live(
     // Right before Commit: what does the mouse use now? If it does not answer, what it used just
     // before the write.
     let now = live.as_deref_mut().and_then(|l| l.read().ok()).unwrap_or(used);
-    let want = keep_usable(expected, now, &mut out.notes);
+    let mut moved = Vec::new();
+    let want = keep_usable(expected, now, &mut moved);
     if out.error.is_none() {
         // Commit selects what ratbagd remembers: make that what the mouse really uses.
         let sync = [WriteOp::ProfileActive { profile: want.profile }, WriteOp::ResolutionActive { profile: want.profile, res: want.level }];
@@ -786,6 +817,17 @@ fn write_keeping_live(
         }
     }
     read_back_and_verify(bus, expected, timing.settle, out);
+    let want = if out.error.is_none() {
+        out.notes.extend(moved);
+        want
+    } else {
+        // A failed write may have changed nothing: judge by what the mouse has now, not by what
+        // was meant. A profile ratbagd still holds unwritten is taken as unchanged.
+        match out.readback.as_ref().filter(|m| !m.unwritten.contains(&now.profile)) {
+            Some(back) => keep_usable(back, now, &mut out.notes),
+            None => now,
+        }
+    };
     let (Some(l), w) = (live, want) else { return };
     let touched = ops.iter().any(|o| o.profile() == w.profile);
     match l.read() {

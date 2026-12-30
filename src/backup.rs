@@ -46,6 +46,9 @@ pub fn load_first_copy(dir: &Path) -> Result<Option<BackupFile>, String> {
     if b.format != FORMAT {
         return Err(format!("Prva kopija ima nepoznat oblik ({}).", b.format));
     }
+    if !b.mouse.complete() {
+        return Err(format!("Prva kopija je nepotpuna ({}).", path.display()));
+    }
     Ok(Some(b))
 }
 
@@ -60,8 +63,8 @@ pub fn ensure_first_copy(dir: &Path, mouse: &Mouse) -> Result<(PathBuf, bool), S
         }
         return Ok((path, false));
     }
-    if mouse.profiles.is_empty() {
-        return Err("Miš nije vratio nijedan profil, pa nema što spremiti.".into());
+    if !mouse.complete() {
+        return Err("Miš nije vratio sve postavke, pa nema što spremiti.".into());
     }
     fs::create_dir_all(dir).map_err(|e| format!("Mapa {} se ne može napraviti: {e}", dir.display()))?;
 

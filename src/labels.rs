@@ -1,5 +1,7 @@
 //! Croatian display texts for values read from the devices.
 
+use std::sync::RwLock;
+
 use crate::mouse::{LedMode, MacroEvent, Mapping};
 
 /// Physical name of a G502 HERO button by ratbagd index.
@@ -61,8 +63,33 @@ pub fn mouse_button_name(b: u32) -> String {
     }
 }
 
-/// Short name of a Linux evdev key code (only the common ones; others show the code).
+/// evdev codes of the keys that print a character: what is on them depends on the layout.
+const PRINTING_KEYS: [std::ops::RangeInclusive<u32>; 5] = [2..=13, 16..=27, 30..=41, 43..=53, 86..=86];
+
+/// Characters of the keyboard layout in use, by evdev code. Empty = US names.
+static LAYOUT: RwLock<Vec<(u32, String)>> = RwLock::new(Vec::new());
+
+/// `char_of` gives the character a key (evdev code) types without modifiers in the current
+/// layout. Only names change; the mouse always gets the code.
+pub fn set_layout(char_of: impl Fn(u32) -> Option<char>) {
+    let names = PRINTING_KEYS
+        .into_iter()
+        .flatten()
+        .filter_map(|code| {
+            let c = char_of(code).filter(|c| !c.is_control() && !c.is_whitespace())?;
+            let upper = c.to_uppercase();
+            Some((code, if upper.len() == 1 { upper.to_string() } else { c.to_string() }))
+        })
+        .collect();
+    *LAYOUT.write().unwrap_or_else(|e| e.into_inner()) = names;
+}
+
+/// Name of a Linux evdev key code: as printed on the keyboard in use (see `set_layout`), else the
+/// US name; keys without a name show the code.
 pub fn key_name(code: u32) -> String {
+    if let Some((_, name)) = LAYOUT.read().unwrap_or_else(|e| e.into_inner()).iter().find(|(c, _)| *c == code) {
+        return name.clone();
+    }
     const LETTERS: [(u32, &str); 26] = [
         (30, "A"), (48, "B"), (46, "C"), (32, "D"), (18, "E"), (33, "F"), (34, "G"), (35, "H"),
         (23, "I"), (36, "J"), (37, "K"), (38, "L"), (50, "M"), (49, "N"), (24, "O"), (25, "P"),
@@ -84,6 +111,25 @@ pub fn key_name(code: u32) -> String {
         54 => "Desni Shift".into(),
         56 => "Alt".into(),
         57 => "Razmak".into(),
+        12 => "-".into(),
+        13 => "=".into(),
+        26 => "[".into(),
+        27 => "]".into(),
+        39 => ";".into(),
+        40 => "'".into(),
+        41 => "`".into(),
+        43 => "\\".into(),
+        51 => ",".into(),
+        52 => ".".into(),
+        53 => "/".into(),
+        86 => "<".into(),
+        99 => "PrintScreen".into(),
+        102 => "Home".into(),
+        104 => "PageUp".into(),
+        107 => "End".into(),
+        109 => "PageDown".into(),
+        110 => "Insert".into(),
+        111 => "Delete".into(),
         97 => "Desni Ctrl".into(),
         100 => "AltGr".into(),
         125 => "Super".into(),
@@ -162,6 +208,11 @@ pub fn g502_led_name(index: u32) -> String {
         n => format!("Zona {}", n + 1),
     }
 }
+
+pub const MOUSE_BUSY: &str = "Miš je zauzet. Pričekaj trenutak pa pokušaj ponovno.";
+/// The mouse is away while changes are not written yet.
+pub const CHANGES_WAIT: &str = "Miš nije spojen. Nezapisane promjene čekaju dok ga ne spojiš.";
+pub const RESTORE_NEEDS_MOUSE: &str = "Spoji miš i pritisni F5.";
 
 pub fn profile_title(index: u32) -> String {
     format!("Profil {}", index + 1)

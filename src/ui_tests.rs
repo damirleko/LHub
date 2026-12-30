@@ -1579,6 +1579,11 @@ fn holes_stay_closed() {
         ("poruka o prekinutom vraćanju", restore_error_stays_when_back_on),
         ("Isključeno pa Stalno", off_and_on_keeps_the_colour),
         ("izmjena za vrijeme zapisa", controls_wait_while_the_mouse_is_written),
+        ("traka kad prvo čitanje ne uspije", warning_comes_when_the_first_live_read_failed),
+        ("izmjene čekaju odspojen miš", changes_wait_for_an_unplugged_mouse),
+        ("nova putanja uređaja", new_device_path_keeps_changes),
+        ("vraćanje kad se ne može", restore_says_why_it_cannot),
+        ("F5 uz potvrdu", reading_again_waits_for_an_open_dialog),
         ("G8 pa F5", g_key_then_f5_keeps_changes),
         ("spremanje rasvjete", save_stays_when_a_zone_failed),
         ("pojas ekvilizatora", one_band_keeps_the_curve_being_written),
@@ -1844,6 +1849,87 @@ fn changes_stay_when_nothing_was_sent() -> Result<(), String> {
     out.wrote = true;
     mouse_card::finish_job(&ui, &out, MouseStatus::Ready(sample_g502()));
     check(kept && !ui.has_changes(), format!("sačuvane: {kept}"))
+}
+
+/// The first direct read of the mouse fails, a later one works: the warning about the other
+/// profile still comes.
+fn warning_comes_when_the_first_live_read_failed() -> Result<(), String> {
+    let ui = mouse_ui(LiveState::Unknown("proba".into()), None);
+    mouse_card::set_live(&ui, LiveState::Known(Live { profile: 3, level: 1 }));
+    spin();
+    check(ui.mouse.banner_visible(), "nema trake o drugom profilu")
+}
+
+/// Unwritten changes wait while the mouse is away and come back with it.
+fn changes_wait_for_an_unplugged_mouse() -> Result<(), String> {
+    let ui = mouse_ui(LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
+    ui.edited.borrow_mut().as_mut().unwrap().profiles[1].report_rate = Some(500);
+    mouse_card::set_mouse_status(&ui, MouseStatus::NotConnected, true);
+    spin();
+    let text = page_text(ui.result.upcast_ref());
+    let offered = ui.mouse.actions.get_visible();
+    mouse_card::set_mouse_status(&ui, MouseStatus::Ready(sample_g502()), true);
+    spin();
+    let back = ui.has_changes() && ui.mouse.actions.get_visible() && !ui.result.get_visible();
+    check(
+        text.contains("Nezapisane promjene čekaju") && !offered && back,
+        format!("poruka {text:?}, gumbi bez miša: {offered}, vraćene: {back}"),
+    )
+}
+
+/// The same mouse under another device path (another hidraw number) is not a changed mouse.
+fn new_device_path_keeps_changes() -> Result<(), String> {
+    let ui = mouse_ui(LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
+    ui.edited.borrow_mut().as_mut().unwrap().profiles[1].report_rate = Some(500);
+    let mut moved = sample_g502();
+    moved.path = "/x/device/hidraw7".into();
+    for p in &mut moved.profiles {
+        p.path = format!("/x/profile/hidraw7/p{}", p.index);
+    }
+    mouse_card::set_mouse_status(&ui, MouseStatus::Ready(moved), true);
+    let path = ui.edited.borrow().as_ref().map(|m| m.profiles[1].path.clone());
+    check(ui.has_changes() && path.as_deref() == Some("/x/profile/hidraw7/p1"), format!("izmjene {}, putanja {path:?}", ui.has_changes()))
+}
+
+fn restore_dialog_text(ui: &Rc<Ui>) -> String {
+    let before = confirm_view::last().map(|l| l.0);
+    mouse_card::on_restore(ui);
+    settle(100);
+    let text = match confirm_view::last() {
+        Some((d, _)) if Some(&d) != before.as_ref() => page_text(d.upcast_ref()),
+        _ => String::new(),
+    };
+    close_last();
+    text
+}
+
+/// "Vrati prvu kopiju" from an old message while a write runs, or with the mouse away, says so.
+fn restore_says_why_it_cannot() -> Result<(), String> {
+    let ui = mouse_ui(LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
+    ui.busy.set(true);
+    let busy = restore_dialog_text(&ui);
+    ui.busy.set(false);
+    mouse_card::set_mouse_status(&ui, MouseStatus::NotConnected, true);
+    let gone = restore_dialog_text(&ui);
+    check(busy.contains("zauzet") && gone.contains("Spoji miš"), format!("zauzet: {busy:?}, odspojen: {gone:?}"))
+}
+
+/// F5 under an open confirmation does not start a read, whose end would free a later write.
+fn reading_again_waits_for_an_open_dialog() -> Result<(), String> {
+    let window = sized_window(1265, 1000);
+    let ui = mouse_ui_with(window.clone(), LiveState::Known(Live { profile: 3, level: 1 }), Some(1));
+    window.present();
+    settle(300);
+    ui.edited.borrow_mut().as_mut().unwrap().profiles[1].report_rate = Some(500);
+    mouse_card::on_apply(&ui);
+    settle(300);
+    crate::reload_mouse(ui.clone());
+    let started = ui.busy.get();
+    settle(300);
+    close_last();
+    window.close();
+    settle(100);
+    check(!started, "čitanje krene ispod otvorene potvrde")
 }
 
 fn controls_wait_while_the_mouse_is_written() -> Result<(), String> {
