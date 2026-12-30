@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::g733::{self, Charge, ReadError};
 use crate::headset::{self, Battery, HeadsetStatus, SystemRunner};
-use crate::hidpp::{HidTransport, Hidpp};
+use crate::hidpp::{HidTransport, Hidpp, FEATURE_POWER};
 use crate::mic_button::{self, MicButton};
 
 pub const FILE: &str = "slusalice.json";
@@ -322,12 +322,8 @@ impl Watcher {
                 if switched_on {
                     self.card = Some(now);
                 }
-                if let Some(mic) = &self.mic {
-                    let mut mic = mic_button::lock(mic);
-                    if off_for.is_some() {
-                        mic.headset_back(switched_on);
-                    }
-                    mic.on_charger(r.charging);
+                if let (Some(mic), Some(_)) = (&self.mic, off_for) {
+                    mic_button::lock(mic).headset_back(switched_on);
                 }
             }
             State::Off => {
@@ -425,9 +421,18 @@ fn memory_path() -> Option<PathBuf> {
 }
 
 /// The headset's own charge state; `None` when it cannot be read.
-fn read_charge() -> Option<Charge> {
-    let mut h = g733::open_real().ok()?;
-    g733::read_charge(&mut h).ok().flatten()
+fn read_charge(mic: &Mutex<MicButton>) -> Option<Charge> {
+    charge_of(&mut g733::open_real().ok()?, mic)
+}
+
+/// Also tells the microphone button where the headset's messages about its power come from.
+pub fn charge_of<T: HidTransport>(h: &mut Hidpp<T>, mic: &Mutex<MicButton>) -> Option<Charge> {
+    let charge = g733::read_charge(h).ok().flatten();
+    // Known from the reading just done: nothing more is sent.
+    if let Ok((index, _)) = h.feature(FEATURE_POWER) {
+        mic_button::lock(mic).power_index(index);
+    }
+    charge
 }
 
 /// The command the card runs when clicked: by name when `lhub` is in PATH, otherwise this
@@ -502,12 +507,12 @@ pub fn run() -> Result<(), String> {
         Some(memory) => Watcher::with_memory(file, memory),
         None => Watcher::new(file),
     }
-    .following(mic);
+    .following(mic.clone());
     let runner = SystemRunner::default();
     let mut read = || {
         let status = headset::read_headset(&runner);
         // Asked only while headsetcontrol sees the headset on.
-        let charge = if reading(&status).is_some_and(|r| r.state == State::On) { read_charge() } else { None };
+        let charge = if reading(&status).is_some_and(|r| r.state == State::On) { read_charge(&mic) } else { None };
         (status, charge)
     };
     loop {

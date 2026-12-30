@@ -9,16 +9,21 @@ use std::os::fd::{FromRawFd, OwnedFd};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
+use lhub::fake_g733::FakeG733;
+use lhub::g733::Charge;
 use lhub::headset::{Battery, Headset, HeadsetStatus};
+use lhub::hidpp::{Hidpp, FEATURE_POWER};
 use lhub::mic_button::{self, MicButton};
 use lhub::watch::{self, Watcher};
 
 use common::new_temp_dir;
 
 const PRESS: &[u8] = &[0x08, 0x00];
-/// Bytes as measured on a G733.
-const SWITCHED_ON: &str = "11 ff 08 00 0f 03 01";
-const CHARGER: &str = "11 ff 08 00 0f a0 03";
+/// Bytes as measured on a G733; 0x1F20 is at index 8 on it.
+const POWER_INDEX: u8 = 8;
+const SWITCHED_OFF: &str = "11 ff 08 00 00 00 00";
+const SWITCHED_ON: &str = "11 ff 08 00 0e f0 01";
+const SWITCHED_ON_CHARGER: &str = "11 ff 08 00 0f a0 03";
 
 fn report(start: &str) -> Vec<u8> {
     let mut r: Vec<u8> = start.split(' ').map(|b| u8::from_str_radix(b, 16).unwrap()).collect();
@@ -28,10 +33,17 @@ fn report(start: &str) -> Vec<u8> {
     r
 }
 
+/// A button that knows the index, as after the first reading of the service.
+fn button(file: std::path::PathBuf) -> MicButton {
+    let mut button = MicButton::new(file);
+    button.power_index(POWER_INDEX);
+    button
+}
+
 /// Whether it is muted after `reports`, starting unmuted: the next press says the opposite.
 fn muted_after(reports: &[&str]) -> bool {
     let d = new_temp_dir("mic-after");
-    let mut button = MicButton::new(d.join("mikrofon.json"));
+    let mut button = button(d.join("mikrofon.json"));
     for r in reports {
         button.report(&report(r));
     }
@@ -41,25 +53,28 @@ fn muted_after(reports: &[&str]) -> bool {
 #[test]
 fn every_press_turns_it_over() {
     let d = new_temp_dir("mic-press");
-    let mut button = MicButton::new(d.join("mikrofon.json"));
+    let mut button = button(d.join("mikrofon.json"));
     let states: Vec<_> = (0..5).map(|_| button.report(PRESS)).collect();
     assert_eq!(states, [Some(true), Some(false), Some(true), Some(false), Some(true)]);
 }
 
 #[test]
-fn other_reports_are_not_the_button() {
+fn other_reports_change_nothing() {
     for other in [
         "01 00 00 00 00",
         "01 01 00 00 00",
         "01 02 00 00 00",
         "11 ff 05 00 02",
+        // Looks like switching off, but is another feature.
         "11 ff 05 00 00",
         // A reply to somebody's battery question, not the headset's own message.
-        "11 ff 08 0a 0f 03 01",
+        "11 ff 08 0a 00 00 00",
         "11 ff ff 08 0a 05",
+        SWITCHED_ON,
+        SWITCHED_ON_CHARGER,
     ] {
         let d = new_temp_dir("mic-other");
-        let mut button = MicButton::new(d.join("mikrofon.json"));
+        let mut button = button(d.join("mikrofon.json"));
         assert_eq!(button.report(PRESS), Some(true));
         assert_eq!(button.report(&report(other)), None, "{other}");
         assert_eq!(button.report(PRESS), Some(false), "{other}");
@@ -67,25 +82,38 @@ fn other_reports_are_not_the_button() {
 }
 
 #[test]
-fn a_switched_on_headset_has_its_microphone_on() {
-    assert!(muted_after(&["08 00"]));
-    assert!(!muted_after(&["08 00", SWITCHED_ON]));
-    assert!(!muted_after(&["08 00", SWITCHED_ON, SWITCHED_ON]));
-    assert!(muted_after(&["08 00", SWITCHED_ON, "08 00"]));
+fn switching_off_turns_the_microphone_on_again() {
+    assert!(!muted_after(&["08 00", SWITCHED_OFF]));
+    assert!(!muted_after(&["08 00", SWITCHED_OFF, SWITCHED_ON, SWITCHED_ON]));
+    assert!(!muted_after(&["08 00", SWITCHED_OFF, SWITCHED_ON_CHARGER]));
+    // Muted on the charger, switched off there.
+    assert!(!muted_after(&[SWITCHED_ON_CHARGER, "08 00", SWITCHED_OFF, SWITCHED_ON_CHARGER]));
+    // The charger is pulled out while it is off.
+    assert!(!muted_after(&[SWITCHED_ON_CHARGER, "08 00", SWITCHED_OFF, SWITCHED_ON]));
+    assert!(muted_after(&["08 00", SWITCHED_OFF, "08 00"]));
 }
 
 #[test]
 fn plugging_and_unplugging_the_charger_keeps_it_muted() {
-    assert!(muted_after(&["08 00", CHARGER]));
-    // The news of unplugging can come twice.
-    assert!(muted_after(&["08 00", CHARGER, CHARGER, SWITCHED_ON, SWITCHED_ON]));
-    // Known to be charging from a reading only.
-    let d = new_temp_dir("mic-charger");
-    let mut button = MicButton::new(d.join("mikrofon.json"));
-    button.report(PRESS);
-    button.on_charger(true);
-    button.report(&report(SWITCHED_ON));
-    assert_eq!(button.report(PRESS), Some(false));
+    assert!(muted_after(&["08 00", SWITCHED_ON_CHARGER, SWITCHED_ON_CHARGER, SWITCHED_ON, SWITCHED_ON]));
+}
+
+#[test]
+fn the_readings_tell_where_switching_off_is_announced() {
+    let d = new_temp_dir("mic-index");
+    let mic = Mutex::new(MicButton::new(d.join("mikrofon.json")));
+    let mut h = Hidpp::new(FakeG733::new());
+    let index = h.feature(FEATURE_POWER).unwrap().0;
+    let off = format!("11 ff {index:02x} 00 00 00 00");
+    mic_button::lock(&mic).report(PRESS);
+    // Not asked yet: nobody knows whose message this is.
+    mic_button::lock(&mic).report(&report(&off));
+    assert_eq!(mic_button::lock(&mic).report(PRESS), Some(false));
+    mic_button::lock(&mic).report(PRESS);
+
+    assert_eq!(watch::charge_of(&mut h, &mic), Some(Charge::Discharging));
+    mic_button::lock(&mic).report(&report(&off));
+    assert_eq!(mic_button::lock(&mic).report(PRESS), Some(true));
 }
 
 #[test]
@@ -103,6 +131,7 @@ fn press_after(rounds: &[(u64, bool)], between: &[(usize, &str)]) -> bool {
     let d = new_temp_dir("mic-readings");
     let mic = Arc::new(Mutex::new(MicButton::new(d.join("mikrofon.json"))));
     let mut w = Watcher::new(d.join(watch::FILE)).following(mic.clone());
+    mic_button::lock(&mic).power_index(POWER_INDEX);
     mic_button::lock(&mic).report(PRESS);
     for (i, (now, on)) in rounds.iter().enumerate() {
         for (_, r) in between.iter().filter(|(before, _)| *before == i) {
@@ -129,10 +158,17 @@ fn readings_bring_it_back_on_only_after_a_real_break() {
     assert!(!press_after(&[(0, true), (600, true)], &[]));
 }
 
+/// The message of switching off was lost, and the headset comes back on the charger.
+#[test]
+fn an_announcement_does_not_undo_what_the_readings_say() {
+    let between = [(2, SWITCHED_ON_CHARGER)];
+    assert!(press_after(&[(0, true), (60, false), (120, true)], &between));
+}
+
 #[test]
 fn a_press_right_after_switching_on_is_not_undone_by_the_next_reading() {
     // Switched on and muted before the service saw it: the next press unmutes.
-    let between = [(2, SWITCHED_ON), (2, "08 00")];
+    let between = [(2, SWITCHED_OFF), (2, SWITCHED_ON), (2, "08 00")];
     assert!(!press_after(&[(0, true), (60, false), (120, true)], &between));
 }
 

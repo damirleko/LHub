@@ -3,17 +3,18 @@
 //! receiver's hidraw node is only read, without a lock, so headsetcontrol and the LHub window are
 //! not in the way. Sound is not listened to: an unmuted microphone can send pure zeros in silence.
 //!
-//! When the microphone is on again (the rule, all in this file):
-//! - the headset announces itself (`announces`), unless the charger was just plugged or unplugged;
-//! - or the battery readings saw it off for long enough (`MicButton::headset_back`) and nothing was
-//!   heard from it since.
+//! When the microphone is on again (the rule, all in `MicButton`):
+//! - the headset says it is being switched off (`switched_off`): it starts unmuted the next time,
+//!   on the charger or not;
+//! - or, should that message get lost, the battery readings saw it off for long enough
+//!   (`headset_back`) and no press was heard since.
 
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -21,18 +22,6 @@ use crate::{g733, hidpp};
 
 /// One press of the button. Muting and unmuting send the same bytes.
 const PRESS: [u8; 2] = [0x08, 0x00];
-/// The same news about the charger can come twice.
-const REPEAT: Duration = Duration::from_secs(5);
-
-/// The message the headset sends by itself when it connects and when the charger changes: the
-/// event of feature 0x1F20 (`11 ff <index> 00 <millivolts> <flags>`, as in Linux's
-/// hid-logitech-hidpp). Returns whether it is on the charger. The feature index is not known
-/// without asking, so the battery voltage has to make sense instead.
-fn announces(report: &[u8]) -> Option<bool> {
-    let [0x11, 0xFF, _, 0x00, high, low, flags @ (0x01 | 0x03 | 0x07), rest @ ..] = report else { return None };
-    let millivolts = u16::from_be_bytes([*high, *low]);
-    ((3000..5000).contains(&millivolts) && rest.iter().all(|b| *b == 0)).then_some(*flags != 0x01)
-}
 
 /// What is kept across restarts of the service (not of the computer).
 #[derive(Default, Serialize, Deserialize)]
@@ -44,9 +33,9 @@ struct Saved {
 pub struct MicButton {
     muted: bool,
     file: Option<PathBuf>,
-    charging: bool,
-    unplugged: Option<Instant>,
-    /// Seen off by a reading, and not heard from since.
+    /// Where feature 0x1F20 is on this headset, once it was asked.
+    power_index: Option<u8>,
+    /// Seen off by a reading, and no press since.
     silent: bool,
 }
 
@@ -64,21 +53,21 @@ impl MicButton {
             self.set(!self.muted);
             return Some(self.muted);
         }
-        let charging = announces(report)?;
-        self.silent = false;
-        if self.charging && !charging {
-            self.unplugged = Some(Instant::now());
-        }
-        self.charging = charging;
-        if !charging && self.unplugged.is_none_or(|t| t.elapsed() > REPEAT) {
+        if self.switched_off(report) {
             self.set(false);
         }
         None
     }
 
-    /// A battery reading of a headset that is on.
-    pub fn on_charger(&mut self, charging: bool) {
-        self.charging = charging;
+    /// The headset's own last message: the event of feature 0x1F20 (`11 ff <index> 00`) with no
+    /// voltage and no state. Another button's messages look the same but for the index.
+    fn switched_off(&self, report: &[u8]) -> bool {
+        let [0x11, 0xFF, index, 0x00, rest @ ..] = report else { return false };
+        Some(*index) == self.power_index && rest.iter().all(|b| *b == 0)
+    }
+
+    pub fn power_index(&mut self, index: u8) {
+        self.power_index = Some(index);
     }
 
     /// A reading saw the headset go off.
