@@ -60,16 +60,36 @@ impl Zone {
     }
 }
 
-/// Croatian zone name: by the location the headset reports, else zone 0 = logo, 1 = strips.
-pub fn zone_name(z: &Zone) -> String {
+/// Where a lighting zone's LEDs are on the headset, upper before lower. The G733 has no light in
+/// the logo: location 2 (named "Logo" by the firmware) is the lower LEDs of both earcups and
+/// location 1 the upper ones (tried on a G733: github.com/vb2007/rgbgui/issues/38).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ZonePlace {
+    Upper,
+    Lower,
+    /// An unknown zone, by its index.
+    Other(u8),
+}
+
+/// By the location the headset reports, else zone 0 = lower, 1 = upper.
+pub fn zone_place(z: &Zone) -> ZonePlace {
     match z.location & 0xFF {
-        0x01 => "Trake".into(),
-        0x02 => "Logo".into(),
+        0x01 => ZonePlace::Upper,
+        0x02 => ZonePlace::Lower,
         _ => match z.index {
-            0 => "Logo".into(),
-            1 => "Trake".into(),
-            n => format!("Zona {}", n + 1),
+            0 => ZonePlace::Lower,
+            1 => ZonePlace::Upper,
+            n => ZonePlace::Other(n),
         },
+    }
+}
+
+/// Croatian zone name.
+pub fn zone_name(z: &Zone) -> String {
+    match zone_place(z) {
+        ZonePlace::Upper => "Gornje ledice".into(),
+        ZonePlace::Lower => "Donje ledice".into(),
+        ZonePlace::Other(n) => format!("Zona {}", n + 1),
     }
 }
 

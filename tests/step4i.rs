@@ -98,6 +98,9 @@ fn headset_restore_shows_chart_icons_and_the_rest() {
     assert_eq!(eq.new, Val::Eq(vec![0; 10]));
     assert_eq!(eq.old_tip, "+7 +6 +4 +2 0 0 0 0 0 0", "numbers in the tooltip");
     let zone = now.zone(z0).map(g733::zone_name).unwrap();
+    assert_eq!(zone, "Donje ledice");
+    // The headset has no lit logo: no row carries the logo icon.
+    assert!(s.rows().all(|r| r.icon != "logo"));
     let rows: Vec<_> = s.rows().filter(|r| r.name.starts_with(&zone)).cloned().collect();
     let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
     let effect = rows.iter().find(|r| r.name.ends_with("efekt")).unwrap_or_else(|| panic!("{names:?}"));

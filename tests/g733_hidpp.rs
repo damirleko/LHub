@@ -27,8 +27,8 @@ fn reads_the_real_state_of_the_headset() {
     assert_eq!(s.sidetone, Some(0));
     assert_eq!(s.auto_off, Some(30));
     assert_eq!(s.zones.len(), 2);
-    assert_eq!(g733::zone_name(&s.zones[0]), "Logo");
-    assert_eq!(g733::zone_name(&s.zones[1]), "Trake");
+    assert_eq!(g733::zone_name(&s.zones[0]), "Donje ledice");
+    assert_eq!(g733::zone_name(&s.zones[1]), "Gornje ledice");
     assert_eq!(s.light(0).unwrap().effect, EFFECT_STATIC);
     let strips = s.light(1).unwrap();
     assert_eq!(strips.effect, EFFECT_BREATHE);
