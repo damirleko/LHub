@@ -1,8 +1,8 @@
 //! Window tests: focus and position kept over rebuilds, the profile and level the mouse uses,
 //! the layout at different window sizes, the confirmation, the headset checks and the clean
 //! microphone. They build the real window, with the fake mouse and the fake G733, so nothing is
-//! read from or written to a device. GTK allows only one thread, so everything runs in one test.
-//! Without a display they are skipped.
+//! read from or written to a device. GTK allows only one thread, so everything runs in one test;
+//! tools/testovi.sh shares the checks out over several processes. Without a display they are skipped.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -782,6 +782,29 @@ fn headset_off_is_grey_and_disabled() {
     }
 }
 
+/// How many pixels of `w`, as drawn on the screen, have the app's full blue (#61D6FF).
+fn blue_pixels(window: &adw::ApplicationWindow, w: &gtk::Widget) -> usize {
+    let snapshot = gtk::Snapshot::new();
+    gtk::WidgetPaintable::new(Some(w)).snapshot(&snapshot, w.width() as f64, w.height() as f64);
+    let node = snapshot.to_node().expect("something drawn");
+    let texture = window.renderer().expect("renderer").render_texture(&node, None);
+    let mut downloader = gdk::TextureDownloader::new(&texture);
+    downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
+    let (bytes, _) = downloader.download_bytes();
+    bytes.chunks_exact(4).filter(|p| p[0].abs_diff(0x61) < 8 && p[1].abs_diff(0xD6) < 8 && p[2] > 0xF7 && p[3] > 0xF7).count()
+}
+
+/// The equalizer's bars are drawn by the app, not by the theme: they must fade with the rest.
+fn headset_off_greys_the_equalizer() {
+    let (window, ui) = headset_window();
+    assert!(blue_pixels(&window, &named(&ui, "hs-eq")) > 0, "on: blue bars");
+    *ui.g733.borrow_mut() = Some(Err(ReadError::Offline("ne odgovaraju".into())));
+    headset_card::render(&ui);
+    settle_layout(&window);
+    assert_eq!(blue_pixels(&window, &named(&ui, "hs-eq")), 0, "off: no bright blue left");
+    close_window(&window);
+}
+
 /// Widest child allocation vs. the visible width: nothing may stick out on the right.
 fn sticks_out(scroll: &gtk::ScrolledWindow) -> f64 {
     let adj = scroll.hadjustment();
@@ -1221,15 +1244,14 @@ fn my_eq_that_cannot_be_saved_is_said() {
     close_window(&window);
 }
 
-#[test]
-fn window_checks() {
-    if gtk::init().is_err() || adw::init().is_err() || gdk::Display::default().is_none() {
-        eprintln!("Nema zaslona — provjere prozora preskočene.");
-        return;
-    }
-    let css = gtk::CssProvider::new();
-    css.load_from_string(include_str!("style.css"));
-    gtk::style_context_add_provider_for_display(&gdk::Display::default().unwrap(), &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+/// The window checks by name, so tools/testovi.sh can share them out and see that each one ran.
+macro_rules! checks {
+    ($($name:ident($($arg:expr),*);)*) => {
+        &[$((concat!(stringify!($name), "(", stringify!($($arg),*), ")"), || $name($($arg),*))),*]
+    };
+}
+
+const CHECKS: &[(&str, fn())] = checks! {
     headset_keeps_focus_and_position();
     success_line_goes_when_headset_is_off();
     key_action_does_not_move_the_layout();
@@ -1253,6 +1275,7 @@ fn window_checks() {
     apply_and_discard_only_with_changes();
     save_only_after_light_change();
     headset_off_is_grey_and_disabled();
+    headset_off_greys_the_equalizer();
     layout_follows_window_size();
     icons_are_named();
     // DPI values that cannot be restored.
@@ -1307,6 +1330,38 @@ fn window_checks() {
     arrow_then_tab_still_sends();
     other_headset_sliders_keep_focus_while_writing();
     my_eq_that_cannot_be_saved_is_said();
+};
+
+/// `LHUB_TEST_PART=2/4`: only the second quarter of the checks (counted from 1); without it, all.
+fn asked_part() -> (usize, usize) {
+    let Ok(asked) = std::env::var("LHUB_TEST_PART") else { return (0, 1) };
+    let part = asked.split_once('/').and_then(|(i, n)| Some((i.parse::<usize>().ok()?, n.parse::<usize>().ok()?)));
+    match part {
+        Some((i, n)) if (1..=n).contains(&i) => (i - 1, n),
+        _ => panic!("LHUB_TEST_PART must look like 2/4, not {asked}"),
+    }
+}
+
+#[test]
+fn window_checks() {
+    if gtk::init().is_err() || adw::init().is_err() || gdk::Display::default().is_none() {
+        // Set by tools/testovi.sh: there a skipped check must not look like a passed one.
+        assert!(std::env::var_os("LHUB_TEST_NEEDS_DISPLAY").is_none(), "no display for the window checks");
+        eprintln!("Nema zaslona — provjere prozora preskočene.");
+        return;
+    }
+    let css = gtk::CssProvider::new();
+    css.load_from_string(include_str!("style.css"));
+    gtk::style_context_add_provider_for_display(&gdk::Display::default().unwrap(), &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    let (part, parts) = asked_part();
+    for (i, (name, check)) in CHECKS.iter().enumerate() {
+        if i % parts == part {
+            let start = Instant::now();
+            check();
+            // Read by tools/testovi.sh, which counts that every check ran once.
+            println!("check {}/{} {name} {} ms", i + 1, CHECKS.len(), start.elapsed().as_millis());
+        }
+    }
 }
 
 fn all_widgets(w: &gtk::Widget, out: &mut Vec<gtk::Widget>) {

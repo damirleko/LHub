@@ -27,11 +27,14 @@ cargo build --locked
 target/debug/lhub
 ```
 
-Without real devices:
+Without real devices (saves a picture of the window and closes):
 
 ```bash
-LHUB_DEMO_SLUSALICE=1 target/debug/lhub --demo-mis
+LHUB_DEMO_SLUSALICE=1 target/debug/lhub --demo-mis --screenshot /tmp/lhub.png
 ```
+
+`--demo-mis` works only with `--screenshot`: otherwise an LHub that is already open would come to
+the front instead, and that one writes to the real mouse. Add `--tab slusalice` for the headset page.
 
 ## Install for the current user
 
@@ -66,10 +69,12 @@ file keeps its name too: both predate the rename to LHub, and moving the folder 
 ## Tests
 
 ```bash
-cargo test --locked
+tools/testovi.sh
 ```
 
-The tests use fake devices. The window checks need a display and are skipped without one.
+This runs every test side by side, the window checks on invisible displays (needs `sway`), and fails
+if any of them did not run. The tests use fake devices. With `cargo test --locked` alone the window
+checks open real windows, and without a display they are skipped but still reported as `ok`.
 `real_mouse_read` is ignored by default; it only reads the connected mouse.
 
 ## Limits
