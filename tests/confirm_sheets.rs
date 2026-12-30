@@ -1,5 +1,5 @@
-//! Step 4h tests: what the new confirmation window lists (without GTK). The window itself is
-//! checked in src/ui_tests.rs.
+//! What the confirmation window lists, without GTK: rows, values, warnings and both restore
+//! sheets. The window itself is checked in src/ui_tests.rs.
 
 use lhub::art::{self, Look};
 use lhub::confirm::{self, Device, Val};
@@ -113,7 +113,7 @@ fn values_are_numbers_circles_and_icons() {
 fn warnings_are_text() {
     let (base, e) = mixed();
     let sheet = confirm::write_sheet(&base, &e, Some(3));
-    // 4i point 12: the profile in use is written too, so the warning says when the others are felt.
+    // The profile in use is written too, so the warning says when the others are felt.
     assert_eq!(sheet.warning.as_deref(), Some("Miš koristi profil 4. Promjene u profilima 1 i 2 osjetit ćeš kad ih uključiš."));
     let warns: Vec<String> = sheet.rows().filter_map(|r| r.warn.clone()).collect();
     assert_eq!(warns, ["6400 se poslije ne može vratiti.", "2950 se poslije ne može vratiti."]);

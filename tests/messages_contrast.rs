@@ -1,4 +1,4 @@
-//! Step 4d: success message punctuation (point 3) and the "isključena" contrast (point 4).
+//! Punctuation of the success message and the contrast of the "isključena" label.
 
 use lhub::labels;
 

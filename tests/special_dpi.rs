@@ -1,5 +1,5 @@
-//! Step 4g tests: DPI values the mouse has but libratbag does not list (they cannot be set
-//! again once changed), and the zone names. Everything runs on the fake mouse.
+//! DPI values the mouse has but libratbag does not list (they cannot be set again once
+//! changed), and the zone names. Everything runs on the fake mouse.
 
 mod common;
 

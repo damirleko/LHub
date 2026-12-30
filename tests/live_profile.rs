@@ -1,6 +1,6 @@
-//! Step 4e: the profile and DPI level the mouse really uses. The fake mouse keeps its real state
-//! apart from ratbagd's memory, with ratbagd 0.18's faults (G-keys unseen, profile counted one
-//! too far at start, Commit selects what ratbagd remembers).
+//! The profile and DPI level the mouse really uses. The fake mouse keeps its real state apart
+//! from ratbagd's memory, with ratbagd 0.18's faults (G-keys unseen, profile counted one too
+//! far at start, Commit selects what ratbagd remembers).
 
 mod common;
 

@@ -1,4 +1,4 @@
-//! Step 4b tests: the DPI level tiles and switches, checked against the fake mouse.
+//! The DPI level tiles and switches, checked against the fake mouse.
 
 mod common;
 
@@ -54,7 +54,7 @@ fn level_can_be_edited_without_becoming_active() {
     assert!(matches!(ops[0], edit::WriteOp::ResolutionDpi { res: 3, .. }));
 }
 
-/// Step 4e: "Postavi kao aktivnu" switches the mouse at once (fn 12), without Primijeni:
+/// "Postavi kao aktivnu" switches the mouse at once (fn 12), without Primijeni:
 /// the active level is never a collected change.
 #[test]
 fn set_as_active_button_switches_the_mouse_at_once() {

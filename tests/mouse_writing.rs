@@ -1,4 +1,4 @@
-//! Step 2 tests: changing the mouse through a fake ratbagd.
+//! Changing the mouse through a fake ratbagd.
 
 mod common;
 
@@ -138,8 +138,8 @@ fn dpi_and_rate_limited_to_supported_values() {
     // Unchanged values the mouse already has (1050 DPI in profile 4) never block a write.
     let ok = edit(&base, |m| m.profiles[3].report_rate = Some(500));
     assert!(edit::validate(&base, &ok).is_empty(), "{:?}", edit::validate(&base, &ok));
-    // Step 4e: switching off the level the mouse uses is no longer refused here; when writing,
-    // the mouse goes to the default level (see step4e.rs).
+    // Switching off the level the mouse uses is no longer refused here; when writing,
+    // the mouse goes to the default level (see live_profile.rs).
     let off = edit(&base, |m| m.profiles[1].resolutions[1].disabled = true);
     assert!(edit::validate(&base, &off).is_empty(), "{:?}", edit::validate(&base, &off));
 }
@@ -162,7 +162,7 @@ fn enabling_a_level_and_making_it_active_is_ordered() {
         vec![
             WriteOp::ResolutionEnabled { profile: 2, res: 1, enabled: true },
             WriteOp::ResolutionDpi { profile: 2, res: 1, dpi: Dpi::Single(1600) },
-            // Step 4e: the active level is not written with Primijeni.
+            // The active level is not written with Primijeni.
         ]
     );
     let out = edit::apply_changes(&bus, Some(&mut HidppMouse::new(bus.hw())), &temp_dir("order"), &base, &edited, NOW);

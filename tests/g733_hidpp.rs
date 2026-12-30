@@ -1,4 +1,4 @@
-//! Step 4 tests: G733 over HID++ 2.0 with a fake headset only (never the real one).
+//! G733 over HID++ 2.0 with a fake headset only (never the real one).
 
 mod common;
 

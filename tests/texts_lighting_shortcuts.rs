@@ -1,5 +1,5 @@
-//! Step 4c tests with the fake mouse: texts (7), the key note (6), mouse lighting (12) and
-//! "Druga tipka…" (17). The window checks for 1 and 6 are in the binary (`cargo test --bin`).
+//! Texts, the key note, mouse lighting and "Druga tipka…" with the fake mouse. The window
+//! checks of the texts and the key note are in the binary (`cargo test --bin`).
 
 mod common;
 
@@ -16,7 +16,7 @@ const KEY_T: u32 = 20;
 /// GTK on Linux reports evdev code + 8.
 const HW: u32 = 8;
 
-// --- 7 ---------------------------------------------------------------------
+// --- Confirmation and success texts ----------------------------------------
 
 #[test]
 fn confirmation_heading_uses_the_object_form() {
@@ -41,7 +41,7 @@ fn restoring_says_vraceno_not_zapisano() {
     }
 }
 
-// --- 6 (model) ---------------------------------------------------------------
+// --- The key note (model) --------------------------------------------------
 
 #[test]
 fn key_note_is_short_and_follows_the_buttons() {
@@ -57,7 +57,7 @@ fn key_note_is_short_and_follows_the_buttons() {
     assert!(labels::KEY_NOTE.chars().count() <= 90, "{}", labels::KEY_NOTE.chars().count());
 }
 
-// --- 12 ----------------------------------------------------------------------
+// --- Mouse lighting --------------------------------------------------------
 
 #[test]
 fn brightness_only_where_the_mouse_reports_it() {
@@ -88,7 +88,7 @@ fn switching_from_stalno_to_disanje_does_not_write_brightness_0() {
     assert_eq!(l.brightness, 255);
 }
 
-// --- 17 ----------------------------------------------------------------------
+// --- "Druga tipka…" --------------------------------------------------------
 
 #[test]
 fn ctrl_shift_t_becomes_a_short_macro() {
