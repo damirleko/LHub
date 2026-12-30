@@ -1,15 +1,15 @@
 [package]
-name = "moji-uredjaji"
+name = "lhub"
 version = "0.1.0"
 edition = "2021"
-description = "Moji uređaji - settings for a Logitech G502 HERO mouse and G733 headset (via ratbagd and headsetcontrol)"
+description = "LHub - settings for a Logitech G502 HERO mouse and G733 headset (via ratbagd and headsetcontrol)"
 
 [lib]
-name = "moji_uredjaji"
+name = "lhub"
 path = "src/lib.rs"
 
 [[bin]]
-name = "moji-uredjaji"
+name = "lhub"
 path = "src/main.rs"
 
 [dependencies]

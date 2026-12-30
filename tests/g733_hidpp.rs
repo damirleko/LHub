@@ -2,9 +2,9 @@
 
 use std::path::PathBuf;
 
-use moji_uredjaji::fake_g733::FakeG733;
-use moji_uredjaji::g733::{self, Change, ReadError, EFFECT_BREATHE, EFFECT_CYCLE, EFFECT_OFF, EFFECT_STATIC};
-use moji_uredjaji::hidpp::{Hidpp, HidppError, FEATURE_EQUALIZER, FEATURE_LEDS, FEATURE_SIDETONE};
+use lhub::fake_g733::FakeG733;
+use lhub::g733::{self, Change, ReadError, EFFECT_BREATHE, EFFECT_CYCLE, EFFECT_OFF, EFFECT_STATIC};
+use lhub::hidpp::{Hidpp, HidppError, FEATURE_EQUALIZER, FEATURE_LEDS, FEATURE_SIDETONE};
 
 fn dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("moji-g733-test-{}-{name}", std::process::id()));
@@ -311,7 +311,7 @@ fn finds_the_hidraw_node_from_sysfs() {
         std::fs::create_dir_all(&p).unwrap();
         std::fs::write(p.join("uevent"), format!("DRIVER=hid-generic\nHID_ID={id}\nHID_NAME=x\n")).unwrap();
     }
-    let found = moji_uredjaji::hidpp::find_hidraw_in(&sys, 0x046D, 0x0AB5);
+    let found = lhub::hidpp::find_hidraw_in(&sys, 0x046D, 0x0AB5);
     assert_eq!(found, vec![PathBuf::from("/dev/hidraw3")]);
 }
 

@@ -3,17 +3,17 @@
 
 use std::path::PathBuf;
 
-use moji_uredjaji::edit;
-use moji_uredjaji::fake::{g502_supported_dpi, sample_g502, FakeRatbag};
-use moji_uredjaji::labels;
-use moji_uredjaji::levels;
-use moji_uredjaji::onboard::HidppMouse;
-use moji_uredjaji::mouse::{self, Dpi, Mouse, MouseStatus, PropValue, RatbagBus};
+use lhub::edit;
+use lhub::fake::{g502_supported_dpi, sample_g502, FakeRatbag};
+use lhub::labels;
+use lhub::levels;
+use lhub::onboard::HidppMouse;
+use lhub::mouse::{self, Dpi, Mouse, MouseStatus, PropValue, RatbagBus};
 
 const NOW: edit::Timing = edit::Timing::TEST;
 
 fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("moji-uredjaji-test-{}-4g-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("lhub-test-{}-4g-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }
@@ -103,7 +103,7 @@ fn restore_keeps_what_cannot_come_back_and_says_so() {
 
     // The plan (what the confirmation shows).
     let now = read(&bus);
-    let saved = moji_uredjaji::backup::load_first_copy(&dir).unwrap().unwrap();
+    let saved = lhub::backup::load_first_copy(&dir).unwrap().unwrap();
     let (ops, lost) = edit::restore_plan(&now, &saved.mouse);
     assert!(!ops.iter().any(|o| matches!(o, edit::WriteOp::ResolutionDpi { profile: 3, res: 1, .. })), "{ops:?}");
     assert_eq!(ops.len(), 2, "rate and the other level are restored: {ops:?}");
@@ -145,8 +145,8 @@ fn read_value_is_in_its_place_by_size() {
 fn zones_are_named_logo_and_dashes() {
     assert_eq!(labels::g502_led_name(0), "Logo");
     assert_eq!(labels::g502_led_name(1), "Crtice");
-    assert_eq!(moji_uredjaji::art::MOUSE_LOGO_LED, 0);
-    assert_eq!(moji_uredjaji::art::MOUSE_DASHES_LED, 1);
+    assert_eq!(lhub::art::MOUSE_LOGO_LED, 0);
+    assert_eq!(lhub::art::MOUSE_DASHES_LED, 1);
     let base = sample_g502();
     let mut e = base.clone();
     e.profiles[1].leds[0].color = (255, 0, 0);

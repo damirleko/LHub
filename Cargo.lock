@@ -686,6 +686,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lhub"
+version = "0.1.0"
+dependencies = [
+ "gtk4",
+ "libadwaita",
+ "libc",
+ "serde",
+ "serde_json",
+ "zbus",
+]
+
+[[package]]
 name = "libadwaita"
 version = "0.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -740,18 +752,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
-]
-
-[[package]]
-name = "moji-uredjaji"
-version = "0.1.0"
-dependencies = [
- "gtk4",
- "libadwaita",
- "libc",
- "serde",
- "serde_json",
- "zbus",
 ]
 
 [[package]]

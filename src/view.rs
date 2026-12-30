@@ -8,7 +8,7 @@ use std::time::Duration;
 use adw::prelude::*;
 use gtk::glib;
 
-use moji_uredjaji::art::Look;
+use lhub::art::Look;
 
 /// A one-line success message over the bottom of the page: it never moves the content and
 /// disappears after 4 seconds.

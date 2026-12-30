@@ -2,18 +2,18 @@
 
 use std::path::PathBuf;
 
-use moji_uredjaji::edit;
-use moji_uredjaji::fake::{sample_g502, FakeRatbag};
-use moji_uredjaji::levels;
-use moji_uredjaji::mouse::{self, Mouse, MouseStatus};
-use moji_uredjaji::onboard::{self, HidppMouse};
+use lhub::edit;
+use lhub::fake::{sample_g502, FakeRatbag};
+use lhub::levels;
+use lhub::mouse::{self, Mouse, MouseStatus};
+use lhub::onboard::{self, HidppMouse};
 
 const NOW: edit::Timing = edit::Timing::TEST;
 /// "Profil 2" of the sample: 400, 800 (aktivna), 1600 (zadana), 2400, 100 (isključena).
 const P2: usize = 1;
 
 fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("moji-uredjaji-test-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("lhub-test-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }

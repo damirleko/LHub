@@ -7,16 +7,16 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gdk, glib};
 
-use moji_uredjaji::art::{self, Look};
-use moji_uredjaji::fake::{g502_supported_dpi, sample_g502, FakeRatbag};
-use moji_uredjaji::fake_g733::FakeG733;
-use moji_uredjaji::g733::{self, ReadError};
-use moji_uredjaji::headset::{Battery, Headset, HeadsetStatus};
-use moji_uredjaji::hidpp::Hidpp;
-use moji_uredjaji::edit;
-use moji_uredjaji::labels;
-use moji_uredjaji::mouse::{self, Dpi, LedMode, Mapping, MouseStatus};
-use moji_uredjaji::onboard::{HidppMouse, Live, LiveMouse};
+use lhub::art::{self, Look};
+use lhub::fake::{g502_supported_dpi, sample_g502, FakeRatbag};
+use lhub::fake_g733::FakeG733;
+use lhub::g733::{self, ReadError};
+use lhub::headset::{Battery, Headset, HeadsetStatus};
+use lhub::hidpp::Hidpp;
+use lhub::edit;
+use lhub::labels;
+use lhub::mouse::{self, Dpi, LedMode, Mapping, MouseStatus};
+use lhub::onboard::{HidppMouse, Live, LiveMouse};
 
 use crate::mouse_card::LiveState;
 
@@ -911,7 +911,7 @@ fn confirm_shows_warnings() {
         p.resolutions[3].dpi = Dpi::Single(7000);
         p.buttons[5].mapping = Mapping::Special((1 << 30) + 13);
         p.report_rate = Some(500);
-        moji_uredjaji::edit::set_led_mode(&mut p.leds[1], LedMode::Breathing);
+        lhub::edit::set_led_mode(&mut p.leds[1], LedMode::Breathing);
         p.leds[0].brightness = 128;
     }
     let (base, edited) = (ui.base.borrow().clone().unwrap(), ui.edited.borrow().clone().unwrap());
@@ -957,7 +957,7 @@ fn restore_uses_the_same_window() {
     let mut now = copy.clone();
     now.profiles[3].resolutions[1].dpi = Dpi::Single(3000);
     now.profiles[1].report_rate = Some(500);
-    let sheet = moji_uredjaji::confirm::mouse_restore_sheet(&now, &copy);
+    let sheet = lhub::confirm::mouse_restore_sheet(&now, &copy);
     let done = Rc::new(std::cell::Cell::new(false));
     let d2 = done.clone();
     confirm_view::show(&ui.window, &sheet, move || d2.set(true));
@@ -977,7 +977,7 @@ fn restore_uses_the_same_window() {
     let cur = fake_state();
     let mut saved = cur.clone();
     saved.sidetone = Some(cur.sidetone.unwrap_or(0).wrapping_add(20) % 100);
-    let sheet = moji_uredjaji::confirm::headset_restore_sheet(&cur, &saved);
+    let sheet = lhub::confirm::headset_restore_sheet(&cur, &saved);
     confirm_view::show(&ui.window, &sheet, || {});
     settle(400);
     let (d, rows) = confirm_view::last().unwrap();
@@ -1229,7 +1229,7 @@ fn headset_off_keeps_the_last_values() {
 
 /// Started a second time, the application shows the window it has and opens no other.
 fn second_start_shows_the_open_window() {
-    let app = adw::Application::builder().application_id("io.github.mojiuredjaji.Test").flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
+    let app = adw::Application::builder().application_id("io.github.damirleko.LHubTest").flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
     app.register(gtk::gio::Cancellable::NONE).unwrap();
     assert!(!crate::show_open_window(&app), "nothing open yet");
     let window = adw::ApplicationWindow::builder().application(&app).build();
@@ -1678,7 +1678,7 @@ fn closing_waits_for_the_write() -> Result<(), String> {
 fn level_not_on_the_mouse_cannot_be_used() -> Result<(), String> {
     let ui = mouse_ui(LiveState::Known(Live { profile: 2, level: 0 }), Some(2));
     if let Some(m) = ui.edited.borrow_mut().as_mut() {
-        moji_uredjaji::levels::set_enabled(&mut m.profiles[2], 1, true).unwrap();
+        lhub::levels::set_enabled(&mut m.profiles[2], 1, true).unwrap();
     }
     ui.open_level.set(Some(1));
     mouse_card::refresh(&ui);

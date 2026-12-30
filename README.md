@@ -1,6 +1,6 @@
-# G502&G733
+# LHub
 
-A GTK4/libadwaita app ("Moji uređaji") for the Logitech G502 HERO mouse and G733 headset on Linux,
+A GTK4/libadwaita app ("LHub") for the Logitech G502 HERO mouse and G733 headset on Linux,
 in place of G HUB. Written in Rust, made for Omarchy (Arch, Hyprland). The interface is in Croatian.
 
 ## What it does
@@ -19,20 +19,20 @@ in place of G HUB. Written in Rust, made for Omarchy (Arch, Hyprland). The inter
 
 ```bash
 cargo build --locked
-target/debug/moji-uredjaji
+target/debug/lhub
 ```
 
 Without real devices:
 
 ```bash
-MOJI_UREDJAJI_DEMO_SLUSALICE=1 target/debug/moji-uredjaji --demo-mis
+LHUB_DEMO_SLUSALICE=1 target/debug/lhub --demo-mis
 ```
 
 ## Install for the current user
 
 ```bash
 mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/scalable/apps
-ln -sfn "$PWD/target/debug/moji-uredjaji" ~/.local/bin/moji-uredjaji
+ln -sfn "$PWD/target/debug/lhub" ~/.local/bin/lhub
 cp data/*.desktop ~/.local/share/applications/
 cp data/*.svg ~/.local/share/icons/hicolor/scalable/apps/
 ```
@@ -44,6 +44,9 @@ hidraw device:
 sudo cp data/70-moji-uredjaji-mis.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 ```
+
+The first copy of the mouse settings stays in `~/.local/share/moji-uredjaji`, and the udev rules
+file keeps its name too: both predate the rename to LHub, and moving the folder would lose the copy.
 
 ## Tests
 

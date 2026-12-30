@@ -4,9 +4,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use moji_uredjaji::headset::{self, Battery, CmdOutput, CommandRunner, HeadsetStatus};
-use moji_uredjaji::labels;
-use moji_uredjaji::mouse::{self, BusError, Dpi, LedMode, MacroEvent, Mapping, MouseStatus, PropValue, PropertyBus, Props};
+use lhub::headset::{self, Battery, CmdOutput, CommandRunner, HeadsetStatus};
+use lhub::labels;
+use lhub::mouse::{self, BusError, Dpi, LedMode, MacroEvent, Mapping, MouseStatus, PropValue, PropertyBus, Props};
 
 // ---------------------------------------------------------------------------
 // Fake ratbagd

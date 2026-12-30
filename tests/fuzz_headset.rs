@@ -1,9 +1,9 @@
 //! Random writes to the fake G733 (fixed seeds): each value reads back as written, the others
 //! stay, nothing is stored permanently by accident, and the first copy brings everything back.
 
-use moji_uredjaji::fake_g733::FakeG733;
-use moji_uredjaji::g733::{self, Change};
-use moji_uredjaji::hidpp::Hidpp;
+use lhub::fake_g733::FakeG733;
+use lhub::g733::{self, Change};
+use lhub::hidpp::Hidpp;
 
 struct Rng(u64);
 
@@ -20,7 +20,7 @@ impl Rng {
 fn random_writes_read_back_and_restore() {
     for seed in 1..=300u64 {
         let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-        let dir = std::env::temp_dir().join(format!("moji-uredjaji-fuzz-hs-{}-{seed}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("lhub-fuzz-hs-{}-{seed}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut h = Hidpp::new(FakeG733::new());
         let first = g733::read_state(&mut h).unwrap();

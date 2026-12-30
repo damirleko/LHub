@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LHub
+Comment=Postavke miša G502 HERO i slušalica G733
+Exec=lhub
+Icon=io.github.damirleko.LHub
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=logitech;g502;g733;ghub;miš;slušalice;lhub;
+StartupWMClass=io.github.damirleko.LHub

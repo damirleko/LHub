@@ -2,18 +2,18 @@
 
 use std::path::PathBuf;
 
-use moji_uredjaji::backup;
-use moji_uredjaji::edit::{self, WriteOp};
-use moji_uredjaji::fake::{sample_g502, FakeRatbag};
-use moji_uredjaji::onboard::HidppMouse;
-use moji_uredjaji::mouse::{self, Dpi, LedMode, MacroEvent, Mapping, Mouse, MouseStatus};
+use lhub::backup;
+use lhub::edit::{self, WriteOp};
+use lhub::fake::{sample_g502, FakeRatbag};
+use lhub::onboard::HidppMouse;
+use lhub::mouse::{self, Dpi, LedMode, MacroEvent, Mapping, Mouse, MouseStatus};
 
 const NOW: edit::Timing = edit::Timing::TEST;
 const KEY_A: u32 = 30;
 const KEY_ALT: u32 = 56;
 
 fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("moji-uredjaji-test-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("lhub-test-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }
@@ -268,14 +268,14 @@ fn existing_macros_survive_backup_and_restore() {
         m.profiles[2].buttons[5].mapping = Mapping::Button(1);
     });
     assert!(edit::apply_changes(&bus, Some(&mut HidppMouse::new(bus.hw())), &dir, &base, &edited, NOW).ok());
-    let saved = moji_uredjaji::backup::load_first_copy(&dir).unwrap().unwrap();
+    let saved = lhub::backup::load_first_copy(&dir).unwrap().unwrap();
     assert_eq!(saved.mouse.profiles[2].buttons[6].mapping, original.profiles[2].buttons[6].mapping);
     assert!(edit::restore_first_copy(&bus, Some(&mut HidppMouse::new(bus.hw())), &dir, NOW).ok());
     let now = bus.committed.borrow().clone();
     assert_eq!(now.profiles[2].buttons[6].mapping, original.profiles[2].buttons[6].mapping);
     assert_eq!(now.profiles[2].buttons[7].mapping, original.profiles[2].buttons[7].mapping);
     assert_eq!(
-        moji_uredjaji::labels::mapping_text(&now.profiles[2].buttons[6].mapping),
+        lhub::labels::mapping_text(&now.profiles[2].buttons[6].mapping),
         "Makro: ↓Ctrl ↕C ↑Ctrl"
     );
 }
@@ -408,4 +408,12 @@ fn apply_does_not_undo_a_dpi_change_made_on_the_mouse_meanwhile() {
     let out = edit::apply_changes(&bus, Some(&mut HidppMouse::new(bus.hw())), &dir, &base, &edited, NOW);
     assert!(out.ok(), "{:?}", out.mismatches);
     assert!(bus.committed.borrow().profiles[1].resolutions[2].active);
+}
+
+/// The folder keeps the app's old name on purpose: the first copy of the mouse settings lives
+/// there, and under another path the app would miss it and save a new one over changed settings.
+#[test]
+fn first_copy_folder_keeps_the_old_name() {
+    let dir = backup::default_dir().unwrap();
+    assert!(dir.ends_with(".local/share/moji-uredjaji"), "{}", dir.display());
 }

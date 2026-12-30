@@ -19,16 +19,16 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{cairo, gdk, gio, glib};
 
-use moji_uredjaji::art;
-use moji_uredjaji::g733::{
+use lhub::art;
+use lhub::g733::{
     self, Change, G733State, Light, Outcome, ReadError, EFFECT_BREATHE, EFFECT_CYCLE, EFFECT_OFF, EFFECT_STATIC,
 };
-use moji_uredjaji::headset::{self as hc, Battery, HeadsetStatus, SystemRunner};
-use moji_uredjaji::labels;
+use lhub::headset::{self as hc, Battery, HeadsetStatus, SystemRunner};
+use lhub::labels;
 
 use crate::svg::{self, set_tip};
 use crate::view;
-use moji_uredjaji::confirm;
+use lhub::confirm;
 use crate::confirm_view;
 use crate::{clear, text_label, Ui};
 
@@ -42,10 +42,10 @@ const MIN_SCALE: f64 = 0.17;
 const MAX_SCALE: f64 = 0.5;
 const OFF_TEXT: &str = "Slušalice su ugašene";
 
-/// `MOJI_UREDJAJI_DEMO_SLUSALICE=1`: show a fake G733 (to check the layout without the
+/// `LHUB_DEMO_SLUSALICE=1`: show a fake G733 (to check the layout without the
 /// headset). Nothing is ever written in this mode.
 fn demo() -> bool {
-    std::env::var_os("MOJI_UREDJAJI_DEMO_SLUSALICE").is_some()
+    std::env::var_os("LHUB_DEMO_SLUSALICE").is_some()
 }
 
 fn demo_refused(ui: &Rc<Ui>) -> bool {
@@ -143,10 +143,10 @@ pub type Reader = fn() -> (HeadsetStatus, Result<G733State, ReadError>);
 /// Reads battery (headsetcontrol) and the G733 state (HID++, read functions only).
 fn read_now() -> (HeadsetStatus, Result<G733State, ReadError>) {
     if demo() {
-        let mut f = moji_uredjaji::fake_g733::FakeG733::new();
+        let mut f = lhub::fake_g733::FakeG733::new();
         f.eq = [7, 6, 4, 2, 0, 0, 0, 0, 0, 0];
         f.sidetone = 20;
-        let mut h = moji_uredjaji::hidpp::Hidpp::new(f);
+        let mut h = lhub::hidpp::Hidpp::new(f);
         let battery = HeadsetStatus::Ready(hc::Headset {
             device: "demo".into(),
             product: "G733".into(),
@@ -265,14 +265,14 @@ pub fn reload(ui: &Rc<Ui>) {
     });
 }
 
-/// Screenshots only, in demo mode: `MOJI_UREDJAJI_DEMO_DOLJE=1` scrolls the page to the bottom;
-/// `MOJI_UREDJAJI_DEMO_BOJA=RRGGBB` then changes the first zone's colour in the shown state,
-/// the same way a read-back after a write does; `MOJI_UREDJAJI_DEMO_UGASENE=1` shows the
+/// Screenshots only, in demo mode: `LHUB_DEMO_DOLJE=1` scrolls the page to the bottom;
+/// `LHUB_DEMO_BOJA=RRGGBB` then changes the first zone's colour in the shown state,
+/// the same way a read-back after a write does; `LHUB_DEMO_UGASENE=1` shows the
 /// headset switched off. Nothing is sent to any device.
 fn demo_steps(ui: &Rc<Ui>) {
-    let down = std::env::var_os("MOJI_UREDJAJI_DEMO_DOLJE").is_some();
-    let off = std::env::var_os("MOJI_UREDJAJI_DEMO_UGASENE").is_some();
-    let color = std::env::var("MOJI_UREDJAJI_DEMO_BOJA").ok().and_then(|h| {
+    let down = std::env::var_os("LHUB_DEMO_DOLJE").is_some();
+    let off = std::env::var_os("LHUB_DEMO_UGASENE").is_some();
+    let color = std::env::var("LHUB_DEMO_BOJA").ok().and_then(|h| {
         let v = u32::from_str_radix(h.trim_start_matches('#'), 16).ok()?;
         Some(((v >> 16) as u8, (v >> 8) as u8, v as u8))
     });
