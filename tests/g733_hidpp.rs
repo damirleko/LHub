@@ -73,11 +73,14 @@ fn wrong_reply_is_ignored_and_times_out() {
     f.faults.wrong_reply = true;
     let mut h = session(f);
     assert_eq!(g733::read_sidetone(&mut h), Err(HidppError::Timeout));
-    assert!(matches!(g733::read_state(&mut session({
-        let mut f = FakeG733::new();
-        f.faults.wrong_reply = true;
-        f
-    })), Err(ReadError::Offline(_))));
+    assert!(matches!(
+        g733::read_state(&mut session({
+            let mut f = FakeG733::new();
+            f.faults.wrong_reply = true;
+            f
+        })),
+        Err(ReadError::Offline(_))
+    ));
 }
 
 #[test]
@@ -335,12 +338,7 @@ fn switched_off_via_hidpp10_error_is_offline_too() {
 #[test]
 fn the_charge_state_is_read_with_the_measurement_function_only() {
     use lhub::g733::Charge;
-    for (flag, want) in [
-        (0x01, Some(Charge::Discharging)),
-        (0x03, Some(Charge::Charging)),
-        (0x07, Some(Charge::Full)),
-        (0x0F, None),
-    ] {
+    for (flag, want) in [(0x01, Some(Charge::Discharging)), (0x03, Some(Charge::Charging)), (0x07, Some(Charge::Full)), (0x0F, None)] {
         let mut f = FakeG733::new();
         f.power = [0x10, 0x04, flag];
         let mut h = Hidpp::new(f);

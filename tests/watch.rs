@@ -79,7 +79,11 @@ fn a_failed_notification_is_tried_again() {
     for _ in 0..3 {
         w.tick(&level(10), None, 1, &mut |_| {
             tries += 1;
-            if tries == 1 { Err("no daemon".into()) } else { Ok(()) }
+            if tries == 1 {
+                Err("no daemon".into())
+            } else {
+                Ok(())
+            }
         })
         .unwrap();
     }
@@ -150,10 +154,7 @@ fn lock_lets_only_one_reader_in() {
     let held = headset::lock_file(&path, Duration::ZERO).unwrap();
 
     let p = path.clone();
-    let err = std::thread::spawn(move || headset::lock_file(&p, Duration::from_millis(100)).map(drop))
-        .join()
-        .unwrap()
-        .unwrap_err();
+    let err = std::thread::spawn(move || headset::lock_file(&p, Duration::from_millis(100)).map(drop)).join().unwrap().unwrap_err();
     assert_eq!(err.to_string(), headset::BUSY);
 
     let (tx, rx) = mpsc::channel();

@@ -17,7 +17,11 @@ pub(super) fn confirm_window_follows_the_picture(w: i32, h: i32) {
     mouse_card::on_apply(&ui);
     settle_layout(&window);
     let (d, rows) = confirm_view::last().expect("the confirmation opened");
-    assert_eq!(d.root().map(|r| r.upcast::<gtk::Widget>()), Some(window.clone().upcast()), "{w} px: inside the app window, not a window of its own");
+    assert_eq!(
+        d.root().map(|r| r.upcast::<gtk::Widget>()),
+        Some(window.clone().upcast()),
+        "{w} px: inside the app window, not a window of its own"
+    );
     // Every change is one row, with the whole sentence for screen readers.
     let sentences: Vec<String> = rows.iter().map(|r| r.1.clone()).collect();
     assert_eq!(sentences, ["Logo: iz #FFDC00 u #E01B24", "Crtice: iz #FFDC00 u #C01C28"]);
@@ -86,7 +90,10 @@ pub(super) fn confirm_shows_warnings() {
     assert_eq!(badge(&warn), "4", "the circle shows the profile in use");
     assert_eq!(tip(&warn), "Miš koristi profil 4, a ovo se zapisuje u profil 1.");
     let all = widgets(d.upcast_ref());
-    assert!(all.iter().any(|x| x.has_css_class("cprofile") && x.tooltip_text().is_some_and(|t| t == "Profil 1")), "the written profile is named");
+    assert!(
+        all.iter().any(|x| x.has_css_class("cprofile") && x.tooltip_text().is_some_and(|t| t == "Profil 1")),
+        "the written profile is named"
+    );
     let lost = dialog_named(&d, "k-confirm-lost").expect("warning under the change");
     assert_eq!(page_text(&lost).trim(), "Nema povratka na 6400");
     assert!(lost.is_visible() && lost.parent().is_some_and(|t| t.has_css_class("lost")), "in the orange tile");
@@ -259,7 +266,8 @@ pub(super) fn long_shortcuts_stay_inside(w: i32, h: i32) {
         assert_eq!(rows.len(), changes);
         assert_fits(&d, &window, &rows);
         let all = widgets(d.upcast_ref());
-        let shortcuts: Vec<gtk::Label> = all.iter().filter_map(|x| x.downcast_ref::<gtk::Label>()).filter(|l| l.has_css_class("ctext")).cloned().collect();
+        let shortcuts: Vec<gtk::Label> =
+            all.iter().filter_map(|x| x.downcast_ref::<gtk::Label>()).filter(|l| l.has_css_class("ctext")).cloned().collect();
         assert_eq!(shortcuts.len(), 2 * changes);
         for l in shortcuts {
             assert!(l.text().starts_with("Ctrl+") && !l.layout().is_ellipsized(), "whole: {}", l.text());
@@ -267,10 +275,20 @@ pub(super) fn long_shortcuts_stay_inside(w: i32, h: i32) {
             let text = l.text();
             for line in l.layout().lines_readonly() {
                 let at = line.start_index() as usize;
-                assert!(at == 0 || text[at..].starts_with('+') || text[..at].ends_with('+'), "{w} px: {text} broken before '{}'", &text[at..]);
+                assert!(
+                    at == 0 || text[at..].starts_with('+') || text[..at].ends_with('+'),
+                    "{w} px: {text} broken before '{}'",
+                    &text[at..]
+                );
             }
             let (text_w, text_h) = l.layout().pixel_size();
-            assert!(text_w <= l.width() && text_h <= l.height(), "{w} px: {} is cut ({text_w}x{text_h} in {}x{})", l.text(), l.width(), l.height());
+            assert!(
+                text_w <= l.width() && text_h <= l.height(),
+                "{w} px: {} is cut ({text_w}x{text_h} in {}x{})",
+                l.text(),
+                l.width(),
+                l.height()
+            );
         }
         close_last();
         close_window(&window);

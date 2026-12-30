@@ -27,8 +27,7 @@ pub(super) fn on_release(scale: &gtk::Scale, f: impl Fn(f64) + 'static) {
     for c in &wheel {
         scale.remove_controller(c);
     }
-    let hold =
-        Rc::new(Hold { touched: Cell::new(false), key: Cell::new(false), pointer: Cell::new(false), f: Box::new(f) });
+    let hold = Rc::new(Hold { touched: Cell::new(false), key: Cell::new(false), pointer: Cell::new(false), f: Box::new(f) });
     let h = hold.clone();
     scale.connect_value_changed(move |_| h.moved());
     let focus = gtk::EventControllerFocus::new();

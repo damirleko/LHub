@@ -5,8 +5,8 @@ mod common;
 use lhub::backup;
 use lhub::edit::{self, WriteOp};
 use lhub::fake::{sample_g502, FakeRatbag};
-use lhub::onboard::HidppMouse;
 use lhub::mouse::{Dpi, LedMode, MacroEvent, Mapping, Mouse};
+use lhub::onboard::HidppMouse;
 
 use common::{read, temp_dir, NOW};
 
@@ -260,10 +260,7 @@ fn existing_macros_survive_backup_and_restore() {
     let now = bus.committed.borrow().clone();
     assert_eq!(now.profiles[2].buttons[6].mapping, original.profiles[2].buttons[6].mapping);
     assert_eq!(now.profiles[2].buttons[7].mapping, original.profiles[2].buttons[7].mapping);
-    assert_eq!(
-        lhub::labels::mapping_text(&now.profiles[2].buttons[6].mapping),
-        "Makro: ↓Ctrl ↕C ↑Ctrl"
-    );
+    assert_eq!(lhub::labels::mapping_text(&now.profiles[2].buttons[6].mapping), "Makro: ↓Ctrl ↕C ↑Ctrl");
 }
 
 #[test]
@@ -304,12 +301,8 @@ fn key_and_single_tap_macro_are_the_same() {
     let tap = Mapping::Macro(vec![MacroEvent::Press(KEY_A), MacroEvent::Release(KEY_A)]);
     assert!(edit::same_mapping(&Mapping::Key(KEY_A), &tap));
     assert_eq!(edit::added_modifiers(&Mapping::Key(KEY_A), &tap), None);
-    let with_ctrl = Mapping::Macro(vec![
-        MacroEvent::Press(29),
-        MacroEvent::Press(KEY_A),
-        MacroEvent::Release(KEY_A),
-        MacroEvent::Release(29),
-    ]);
+    let with_ctrl =
+        Mapping::Macro(vec![MacroEvent::Press(29), MacroEvent::Press(KEY_A), MacroEvent::Release(KEY_A), MacroEvent::Release(29)]);
     assert_eq!(edit::added_modifiers(&Mapping::Key(KEY_A), &with_ctrl), Some(vec![29]));
 }
 

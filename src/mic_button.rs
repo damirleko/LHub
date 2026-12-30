@@ -102,18 +102,13 @@ pub fn lock(button: &Mutex<MicButton>) -> MutexGuard<'_, MicButton> {
 
 /// The receiver's node, for reading only.
 pub fn open_real() -> Option<std::fs::File> {
-    hidpp::find_hidraw(g733::VENDOR_ID, g733::PRODUCT_ID).iter().find_map(|node| {
-        std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(node).ok()
-    })
+    hidpp::find_hidraw(g733::VENDOR_ID, g733::PRODUCT_ID)
+        .iter()
+        .find_map(|node| std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(node).ok())
 }
 
 /// Follows the button for ever. A missing or unplugged receiver is looked for again every `retry`.
-pub fn follow(
-    button: &Mutex<MicButton>,
-    retry: Duration,
-    open: &mut dyn FnMut() -> Option<std::fs::File>,
-    send: &mut dyn FnMut(bool),
-) {
+pub fn follow(button: &Mutex<MicButton>, retry: Duration, open: &mut dyn FnMut() -> Option<std::fs::File>, send: &mut dyn FnMut(bool)) {
     loop {
         if let Some(node) = open() {
             listen(node, button, send);

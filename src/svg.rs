@@ -74,9 +74,43 @@ pub fn icon_source(name: &str) -> &'static str {
         };
     }
     icons!(
-        "aim", "bass", "bat", "bolt", "check", "crtice", "cyc", "down", "ear", "film", "flat", "gauge", "head",
-        "hist", "lc", "left", "logo", "lokot", "mc", "mic", "micoff", "mouse", "next", "off", "plus", "rc", "right", "save", "star", "steps",
-        "sun", "timer", "up", "upozorenje", "user", "wave", "x"
+        "aim",
+        "bass",
+        "bat",
+        "bolt",
+        "check",
+        "crtice",
+        "cyc",
+        "down",
+        "ear",
+        "film",
+        "flat",
+        "gauge",
+        "head",
+        "hist",
+        "lc",
+        "left",
+        "logo",
+        "lokot",
+        "mc",
+        "mic",
+        "micoff",
+        "mouse",
+        "next",
+        "off",
+        "plus",
+        "rc",
+        "right",
+        "save",
+        "star",
+        "steps",
+        "sun",
+        "timer",
+        "up",
+        "upozorenje",
+        "user",
+        "wave",
+        "x"
     )
 }
 
@@ -99,12 +133,7 @@ pub fn set_icon(d: &gtk::DrawingArea, name: &str) {
     let cache: Rc<RefCell<Option<(String, Svg)>>> = Rc::default();
     d.set_draw_func(move |w, cr, width, height| {
         let c = w.color();
-        let col = format!(
-            "#{:02X}{:02X}{:02X}",
-            (c.red() * 255.0) as u8,
-            (c.green() * 255.0) as u8,
-            (c.blue() * 255.0) as u8
-        );
+        let col = format!("#{:02X}{:02X}{:02X}", (c.red() * 255.0) as u8, (c.green() * 255.0) as u8, (c.blue() * 255.0) as u8);
         let mut cache = cache.borrow_mut();
         if cache.as_ref().is_none_or(|(k, _)| k != &col) {
             *cache = Svg::new(&src.replace("currentColor", &col)).map(|s| (col.clone(), s));

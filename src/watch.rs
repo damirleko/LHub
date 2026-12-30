@@ -128,9 +128,14 @@ pub enum Notice {
     Low(u8),
     Full,
     /// The headset was switched on: a card on screen, not a message to keep.
-    On { percent: Option<u8>, charging: bool },
+    On {
+        percent: Option<u8>,
+        charging: bool,
+    },
     /// The microphone button was pressed: a card too.
-    Mic { muted: bool },
+    Mic {
+        muted: bool,
+    },
 }
 
 impl Notice {
@@ -384,9 +389,10 @@ impl Watcher {
     fn write(&mut self, r: Reading, now: u64) -> io::Result<()> {
         let s = Snapshot { version: 1, state: r.state, percent: r.percent, charging: r.charging, updated: now };
         // The bar follows the file: quick repeated readings leave an unchanged one alone.
-        let same = self.written.as_ref().is_some_and(|w| {
-            now.checked_sub(w.updated).is_some_and(|age| age < FRESH) && *w == Snapshot { updated: w.updated, ..s }
-        });
+        let same = self
+            .written
+            .as_ref()
+            .is_some_and(|w| now.checked_sub(w.updated).is_some_and(|age| age < FRESH) && *w == Snapshot { updated: w.updated, ..s });
         if same {
             return Ok(());
         }
@@ -445,9 +451,7 @@ pub fn exec_argv(path: Option<&OsStr>, exe: &Path) -> Vec<String> {
 /// The hints by which the shell draws the card; other notices have none.
 fn hints(n: &Notice) -> HashMap<&'static str, zbus::zvariant::Value<'static>> {
     let (key, value) = match *n {
-        Notice::On { percent, charging } => {
-            ("x-lhub-headset", serde_json::json!({ "percent": percent, "charging": charging }))
-        }
+        Notice::On { percent, charging } => ("x-lhub-headset", serde_json::json!({ "percent": percent, "charging": charging })),
         Notice::Mic { muted } => ("x-lhub-mic", serde_json::json!({ "muted": muted })),
         Notice::Low(_) | Notice::Full => return HashMap::new(),
     };
@@ -461,9 +465,8 @@ fn hints(n: &Notice) -> HashMap<&'static str, zbus::zvariant::Value<'static>> {
 }
 
 pub fn notify(n: &Notice) -> Result<(), String> {
-    let bus = zbus::blocking::connection::Builder::session()
-        .and_then(|b| b.method_timeout(NOTIFY_WAIT).build())
-        .map_err(|e| e.to_string())?;
+    let bus =
+        zbus::blocking::connection::Builder::session().and_then(|b| b.method_timeout(NOTIFY_WAIT).build()).map_err(|e| e.to_string())?;
     let no_actions: &[&str] = &[];
     // name, replaces id, icon, title, body, actions, hints, timeout (-1 = the daemon's default)
     bus.call_method(

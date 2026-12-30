@@ -8,8 +8,8 @@ use lhub::edit;
 use lhub::fake::{g502_supported_dpi, sample_g502, FakeRatbag};
 use lhub::labels;
 use lhub::levels;
-use lhub::onboard::HidppMouse;
 use lhub::mouse::{self, Dpi, Mouse, PropValue, RatbagBus};
+use lhub::onboard::HidppMouse;
 
 use common::{read, temp_dir, NOW};
 
@@ -44,7 +44,9 @@ fn special_values_are_found() {
     let special: Vec<(u32, u32, u32)> = m
         .profiles
         .iter()
-        .flat_map(|p| p.resolutions.iter().filter(|r| !r.disabled && levels::is_special(r)).map(move |r| (p.index + 1, r.index + 1, levels::value(r))))
+        .flat_map(|p| {
+            p.resolutions.iter().filter(|r| !r.disabled && levels::is_special(r)).map(move |r| (p.index + 1, r.index + 1, levels::value(r)))
+        })
         .collect();
     assert_eq!(special, [(1, 4, 6400), (4, 1, 1050), (4, 2, 2950), (4, 3, 4750), (4, 4, 7050), (5, 1, 6400)]);
     assert_eq!(levels::special_tip("2950"), "2950 je posebna vrijednost. Ako je promijeniš, više je nećeš moći vratiti.");

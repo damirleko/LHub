@@ -14,13 +14,13 @@
 //! (of the open window too, when there is one),
 //! `--size 1337x1070` asks for a fixed window size (for screenshots at a known size).
 
-mod headset_card;
 mod confirm_view;
+mod headset_card;
 mod mouse_card;
 mod svg;
-mod view;
 #[cfg(test)]
 mod ui_tests;
+mod view;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -103,11 +103,7 @@ fn main() -> glib::ExitCode {
         return glib::ExitCode::FAILURE;
     }
     // A screenshot run must not hand over to an already running window.
-    let flags = if screenshot.is_some() {
-        gio::ApplicationFlags::NON_UNIQUE
-    } else {
-        gio::ApplicationFlags::empty()
-    };
+    let flags = if screenshot.is_some() { gio::ApplicationFlags::NON_UNIQUE } else { gio::ApplicationFlags::empty() };
     let app = adw::Application::builder().application_id(APP_ID).flags(flags).build();
     let shot = Rc::new(screenshot);
     let asked = tab.clone();
@@ -282,12 +278,7 @@ fn build_window(
     demo_confirm: bool,
 ) {
     let (w, h) = size.unwrap_or((1265, 860));
-    let window = adw::ApplicationWindow::builder()
-        .application(app)
-        .title("LHub")
-        .default_width(w)
-        .default_height(h)
-        .build();
+    let window = adw::ApplicationWindow::builder().application(app).title("LHub").default_width(w).default_height(h).build();
     if size.is_some() {
         // A fixed size makes tiling compositors (Hyprland) float the window at exactly this size.
         window.set_resizable(false);
@@ -621,9 +612,7 @@ fn reload_mouse(ui: Rc<Ui>) {
             }
         })
         .await
-        .unwrap_or_else(|_| {
-            (MouseStatus::Error("Čitanje je neočekivano prekinuto.".into()), mouse_card::LiveState::Unread)
-        });
+        .unwrap_or_else(|_| (MouseStatus::Error("Čitanje je neočekivano prekinuto.".into()), mouse_card::LiveState::Unread));
         *ui.live.borrow_mut() = live;
         ui.busy.set(false);
         read_layout();

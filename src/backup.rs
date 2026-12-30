@@ -41,8 +41,7 @@ pub fn load_first_copy(dir: &Path) -> Result<Option<BackupFile>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("Prva kopija se ne može pročitati ({}): {e}", path.display())),
     };
-    let b: BackupFile = serde_json::from_str(&text)
-        .map_err(|e| format!("Prva kopija je oštećena ({}): {e}", path.display()))?;
+    let b: BackupFile = serde_json::from_str(&text).map_err(|e| format!("Prva kopija je oštećena ({}): {e}", path.display()))?;
     if b.format != FORMAT {
         return Err(format!("Prva kopija ima nepoznat oblik ({}).", b.format));
     }

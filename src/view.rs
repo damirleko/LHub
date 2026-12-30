@@ -434,7 +434,8 @@ pub struct UsesMark {
 
 impl UsesMark {
     pub fn new() -> Self {
-        let root = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).accessible_role(gtk::AccessibleRole::Group).build();
+        let root =
+            gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).accessible_role(gtk::AccessibleRole::Group).build();
         root.add_css_class("usesmark");
         root.set_valign(gtk::Align::Center);
         root.append(&crate::svg::icon("mouse", 22));

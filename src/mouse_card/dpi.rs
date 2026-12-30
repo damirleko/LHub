@@ -224,7 +224,13 @@ fn draw_dot(cr: &cairo::Context, m: &DpiModel, (idx, dpi, def): (u32, u32, bool)
     }
     let special = m.special.contains(&idx);
     cr.arc(x, ty, r, 0.0, 2.0 * PI);
-    let c = if live { BLUE } else if special { AMBER } else { WHITE };
+    let c = if live {
+        BLUE
+    } else if special {
+        AMBER
+    } else {
+        WHITE
+    };
     cr.set_source_rgb(c.0, c.1, c.2);
     let _ = cr.fill();
     if special {
@@ -245,7 +251,13 @@ fn draw_dot(cr: &cairo::Context, m: &DpiModel, (idx, dpi, def): (u32, u32, bool)
         cr.set_line_width(2.5);
         let _ = cr.stroke();
     }
-    let (size, col) = if live { (22.0, BLUE) } else if special { (15.0, AMBER) } else { (15.0, WHITE) };
+    let (size, col) = if live {
+        (22.0, BLUE)
+    } else if special {
+        (15.0, AMBER)
+    } else {
+        (15.0, WHITE)
+    };
     // The big number of the level in use sits higher, above its ring.
     centred_text(cr, &dpi.to_string(), x, if live { ty - 26.0 } else { ty - 22.0 }, size, col);
     if let (true, Some(s)) = (def, star) {
@@ -504,12 +516,7 @@ fn step_open_level(ui: &Rc<Ui>, pi: u32, up: bool) {
 
 fn open_neighbour(ui: &Rc<Ui>, next: bool) {
     let Some(p) = shown(ui) else { return };
-    let mut on: Vec<(u32, u32)> = p
-        .resolutions
-        .iter()
-        .filter(|r| !r.disabled)
-        .map(|r| (r.index, levels::value(r)))
-        .collect();
+    let mut on: Vec<(u32, u32)> = p.resolutions.iter().filter(|r| !r.disabled).map(|r| (r.index, levels::value(r))).collect();
     on.sort_by_key(|(i, d)| (*d, *i));
     let pos = on.iter().position(|(i, _)| Some(*i) == ui.open_level.get()).unwrap_or(0);
     let new = if next { (pos + 1).min(on.len().saturating_sub(1)) } else { pos.saturating_sub(1) };
@@ -553,12 +560,7 @@ pub(super) fn fill_dpi(ui: &Rc<Ui>, c: &DpiControls, base: &Mouse, p: &Profile, 
     ui.open_level.set(open);
     {
         let mut m = c.model.borrow_mut();
-        m.dots = p
-            .resolutions
-            .iter()
-            .filter(|r| !r.disabled)
-            .map(|r| (r.index, levels::value(r), r.default))
-            .collect();
+        m.dots = p.resolutions.iter().filter(|r| !r.disabled).map(|r| (r.index, levels::value(r), r.default)).collect();
         m.offered = p.resolutions.iter().find(|r| !r.supported.is_empty()).map(|r| r.supported.clone()).unwrap_or_default();
         m.open = open;
         m.live = p.resolutions.iter().find(|r| r.active).map(|r| r.index);
@@ -644,7 +646,9 @@ pub(super) fn fill_dpi(ui: &Rc<Ui>, c: &DpiControls, base: &Mouse, p: &Profile, 
     c.off.set_sensitive(off_block.is_none() && !is_locked && !busy);
     match (&special_tip, off_block) {
         (_, Some(why)) => set_tip(&c.off, why),
-        (Some(t), None) if is_locked => set_tip(&c.off, &format!("{t} Ponovno uključivanje ne vraća tu vrijednost. Prvo otključaj razinu.")),
+        (Some(t), None) if is_locked => {
+            set_tip(&c.off, &format!("{t} Ponovno uključivanje ne vraća tu vrijednost. Prvo otključaj razinu."))
+        }
         (Some(t), None) => set_tip(&c.off, &format!("Isključi razinu. {t}")),
         (None, None) => set_tip(&c.off, "Isključi razinu"),
     }

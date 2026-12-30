@@ -11,11 +11,11 @@ use crate::svg::{self, set_tip};
 use crate::view::{self, text_label};
 use crate::Ui;
 
+#[cfg(not(test))]
+use super::demo;
 use super::messages::swap_error;
 use super::slider::{on_release, set_value_quietly};
 use super::tiles::tile_box;
-#[cfg(not(test))]
-use super::demo;
 use super::{demo_refused, syncing, SYNCING};
 
 // ---------------------------------------------------------------------------

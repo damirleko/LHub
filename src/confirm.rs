@@ -217,7 +217,8 @@ fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
         }
         WriteOp::ResolutionDpi { res, dpi, .. } => {
             let old = level(*res).map(|r| r.dpi.label()).unwrap_or_else(q);
-            Row::new("gauge", format!("R{}", res + 1), format!("Razina {}", res + 1), number(old, " DPI"), number(dpi.label(), " DPI")).warn(lost(*res))
+            Row::new("gauge", format!("R{}", res + 1), format!("Razina {}", res + 1), number(old, " DPI"), number(dpi.label(), " DPI"))
+                .warn(lost(*res))
         }
         WriteOp::ResolutionEnabled { res, enabled, .. } => {
             let warn = if *enabled { None } else { lost(*res) };
@@ -248,7 +249,8 @@ fn mouse_row(op: &WriteOp, from: &Mouse, to: &Mouse) -> Row {
         }
         WriteOp::LedBrightness { led: i, brightness, .. } => {
             let old = led(*i).map(|l| percent(l.brightness)).unwrap_or_else(q);
-            Row::new(led_icon(*i), "", format!("{} · svjetlina", labels::g502_led_name(*i)), text(old), text(percent(*brightness))).kind("sun")
+            Row::new(led_icon(*i), "", format!("{} · svjetlina", labels::g502_led_name(*i)), text(old), text(percent(*brightness)))
+                .kind("sun")
         }
         WriteOp::LedDuration { led: i, ms, .. } => {
             let old = led(*i).map(|l| seconds(l.duration_ms)).unwrap_or_else(q);

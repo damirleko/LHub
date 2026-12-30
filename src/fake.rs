@@ -20,8 +20,8 @@ use std::time::Duration;
 use crate::hidpp::HidTransport;
 
 use crate::mouse::{
-    self, BusError, Button, Dpi, Led, LedMode, MacroEvent, Mapping, Mouse, Profile, PropValue, PropertyBus,
-    Props, RatbagBus, Resolution, RATBAG_ROOT, SPECIAL_BASE,
+    self, BusError, Button, Dpi, Led, LedMode, MacroEvent, Mapping, Mouse, Profile, PropValue, PropertyBus, Props, RatbagBus, Resolution,
+    RATBAG_ROOT, SPECIAL_BASE,
 };
 
 /// Things that can go wrong on purpose.
@@ -160,10 +160,7 @@ impl FakeRatbag {
 }
 
 fn defaults(m: &Mouse) -> Vec<u32> {
-    m.profiles
-        .iter()
-        .map(|p| p.resolutions.iter().find(|r| r.default).map(|r| r.index).unwrap_or(0))
-        .collect()
+    m.profiles.iter().map(|p| p.resolutions.iter().find(|r| r.default).map(|r| r.index).unwrap_or(0)).collect()
 }
 
 pub fn assign_paths(m: &mut Mouse) {
@@ -439,9 +436,7 @@ impl FakeRatbag {
                 match (name, unwrap(&value)) {
                     ("Mode", PropValue::U32(n)) => l.mode = LedMode::from_code(*n),
                     ("Color", PropValue::Struct(f)) => match f.as_slice() {
-                        [PropValue::U32(r), PropValue::U32(g), PropValue::U32(b)] => {
-                            l.color = (*r as u8, *g as u8, *b as u8)
-                        }
+                        [PropValue::U32(r), PropValue::U32(g), PropValue::U32(b)] => l.color = (*r as u8, *g as u8, *b as u8),
                         _ => return Err(bad()),
                     },
                     ("Brightness", PropValue::U32(b)) => l.brightness = *b,
@@ -524,22 +519,11 @@ pub fn sample_g502() -> Mouse {
         ]
     };
     let buttons = |maps: Vec<Mapping>| -> Vec<Button> {
-        maps.into_iter()
-            .enumerate()
-            .map(|(i, m)| Button { path: String::new(), index: i as u32, mapping: m })
-            .collect()
+        maps.into_iter().enumerate().map(|(i, m)| Button { path: String::new(), index: i as u32, mapping: m }).collect()
     };
     let leds = |mode: LedMode, color: (u8, u8, u8), dur: u32| -> Vec<Led> {
         (0..2)
-            .map(|i| Led {
-                path: String::new(),
-                index: i,
-                mode,
-                modes: vec![0, 1, 2, 3],
-                color,
-                brightness: 255,
-                duration_ms: dur,
-            })
+            .map(|i| Led { path: String::new(), index: i, mode, modes: vec![0, 1, 2, 3], color, brightness: 255, duration_ms: dur })
             .collect()
     };
     let profile = |index: u32, active: bool, rate: u32, r: Vec<Resolution>, b: Vec<Button>, l: Vec<Led>| Profile {
@@ -556,18 +540,8 @@ pub fn sample_g502() -> Mouse {
     };
     let mut p2_buttons = std_buttons();
     p2_buttons[5] = Mapping::Special(SPECIAL_BASE + 17);
-    p2_buttons[6] = Mapping::Macro(vec![
-        MacroEvent::Press(29),
-        MacroEvent::Press(46),
-        MacroEvent::Release(46),
-        MacroEvent::Release(29),
-    ]);
-    p2_buttons[7] = Mapping::Macro(vec![
-        MacroEvent::Press(29),
-        MacroEvent::Press(47),
-        MacroEvent::Release(47),
-        MacroEvent::Release(29),
-    ]);
+    p2_buttons[6] = Mapping::Macro(vec![MacroEvent::Press(29), MacroEvent::Press(46), MacroEvent::Release(46), MacroEvent::Release(29)]);
+    p2_buttons[7] = Mapping::Macro(vec![MacroEvent::Press(29), MacroEvent::Press(47), MacroEvent::Release(47), MacroEvent::Release(29)]);
     let mut m = Mouse {
         unwritten: vec![],
         path: String::new(),
@@ -579,7 +553,13 @@ pub fn sample_g502() -> Mouse {
                 0,
                 false,
                 1000,
-                res(&[(1200, false, false, false), (2400, true, true, false), (3200, false, false, false), (6400, false, false, false), (100, false, false, true)]),
+                res(&[
+                    (1200, false, false, false),
+                    (2400, true, true, false),
+                    (3200, false, false, false),
+                    (6400, false, false, false),
+                    (100, false, false, true),
+                ]),
                 buttons(std_buttons()),
                 leds(LedMode::Cycle, (0, 0, 0), 8000),
             ),
@@ -587,7 +567,13 @@ pub fn sample_g502() -> Mouse {
                 1,
                 true,
                 1000,
-                res(&[(400, false, false, false), (800, true, false, false), (1600, false, true, false), (2400, false, false, false), (100, false, false, true)]),
+                res(&[
+                    (400, false, false, false),
+                    (800, true, false, false),
+                    (1600, false, true, false),
+                    (2400, false, false, false),
+                    (100, false, false, true),
+                ]),
                 buttons(std_buttons()),
                 leds(LedMode::Breathing, (0, 220, 255), 8000),
             ),
@@ -595,7 +581,13 @@ pub fn sample_g502() -> Mouse {
                 2,
                 false,
                 500,
-                res(&[(2400, true, true, false), (100, false, false, true), (100, false, false, true), (100, false, false, true), (100, false, false, true)]),
+                res(&[
+                    (2400, true, true, false),
+                    (100, false, false, true),
+                    (100, false, false, true),
+                    (100, false, false, true),
+                    (100, false, false, true),
+                ]),
                 buttons(p2_buttons),
                 leds(LedMode::On, (255, 255, 255), 0),
             ),
@@ -603,7 +595,13 @@ pub fn sample_g502() -> Mouse {
                 3,
                 false,
                 1000,
-                res(&[(1050, true, true, false), (2950, false, false, false), (4750, false, false, false), (7050, false, false, false), (100, false, false, true)]),
+                res(&[
+                    (1050, true, true, false),
+                    (2950, false, false, false),
+                    (4750, false, false, false),
+                    (7050, false, false, false),
+                    (100, false, false, true),
+                ]),
                 buttons(std_buttons()),
                 leds(LedMode::On, (255, 220, 0), 0),
             ),
@@ -611,7 +609,13 @@ pub fn sample_g502() -> Mouse {
                 4,
                 false,
                 1000,
-                res(&[(6400, true, true, false), (100, false, false, true), (100, false, false, true), (100, false, false, true), (100, false, false, true)]),
+                res(&[
+                    (6400, true, true, false),
+                    (100, false, false, true),
+                    (100, false, false, true),
+                    (100, false, false, true),
+                    (100, false, false, true),
+                ]),
                 buttons(std_buttons()),
                 leds(LedMode::On, (128, 0, 255), 0),
             ),

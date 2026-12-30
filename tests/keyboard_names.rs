@@ -16,8 +16,16 @@ fn ctrl(evdev: u32) -> Mapping {
 #[test]
 fn keys_are_named_as_on_the_keyboard() {
     let plain = [
-        (111, "Delete"), (102, "Home"), (107, "End"), (104, "PageUp"), (109, "PageDown"), (110, "Insert"),
-        (99, "PrintScreen"), (21, "Y"), (26, "["), (39, ";"),
+        (111, "Delete"),
+        (102, "Home"),
+        (107, "End"),
+        (104, "PageUp"),
+        (109, "PageDown"),
+        (110, "Insert"),
+        (99, "PrintScreen"),
+        (21, "Y"),
+        (26, "["),
+        (39, ";"),
     ];
     for (code, name) in plain {
         assert_eq!(labels::key_name(code), name, "without a layout, code {code}");

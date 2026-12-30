@@ -97,7 +97,10 @@ impl Headset {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Battery {
-    Level { percent: u8, charging: bool },
+    Level {
+        percent: u8,
+        charging: bool,
+    },
     /// Charging but no level reported.
     Charging,
     /// The headset did not answer (off, out of range) or the read failed.
@@ -134,12 +137,7 @@ impl CommandRunner for SystemRunner {
     fn run(&self, program: &str, args: &[&str]) -> std::io::Result<CmdOutput> {
         // Released when the program has ended.
         let _lock = if program == "headsetcontrol" { lock_headset()? } else { None };
-        let mut child = Command::new(program)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+        let mut child = Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
         let start = Instant::now();
         let status = loop {
             if let Some(s) = child.try_wait()? {
@@ -148,10 +146,7 @@ impl CommandRunner for SystemRunner {
             if start.elapsed() > self.timeout {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "headsetcontrol nije odgovorio na vrijeme",
-                ));
+                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "headsetcontrol nije odgovorio na vrijeme"));
             }
             std::thread::sleep(Duration::from_millis(30));
         };
@@ -196,10 +191,8 @@ pub fn parse_headset_json(text: &str) -> HeadsetStatus {
         return HeadsetStatus::NotConnected;
     };
     let dev = devices.iter().find(|d| {
-        d.get("id_product").and_then(|v| v.as_str()).map(|s| s.eq_ignore_ascii_case(G733_PRODUCT_ID))
-            == Some(true)
-            && d.get("id_vendor").and_then(|v| v.as_str()).map(|s| s.eq_ignore_ascii_case(LOGITECH_VENDOR_ID))
-                != Some(false)
+        d.get("id_product").and_then(|v| v.as_str()).map(|s| s.eq_ignore_ascii_case(G733_PRODUCT_ID)) == Some(true)
+            && d.get("id_vendor").and_then(|v| v.as_str()).map(|s| s.eq_ignore_ascii_case(LOGITECH_VENDOR_ID)) != Some(false)
     });
     let Some(dev) = dev else {
         return HeadsetStatus::NotConnected;
@@ -212,11 +205,7 @@ pub fn parse_headset_json(text: &str) -> HeadsetStatus {
             .unwrap_or_default()
     };
     let capabilities = strings("capabilities_str");
-    let battery_error = dev
-        .get("errors")
-        .and_then(|e| e.get("battery"))
-        .and_then(|v| v.as_str())
-        .map(str::to_string);
+    let battery_error = dev.get("errors").and_then(|e| e.get("battery")).and_then(|v| v.as_str()).map(str::to_string);
 
     let battery = if !capabilities.iter().any(|c| c == "battery") {
         Battery::NotSupported
@@ -230,13 +219,14 @@ pub fn parse_headset_json(text: &str) -> HeadsetStatus {
             "BATTERY_CHARGING" if valid => Battery::Level { percent: level as u8, charging: true },
             "BATTERY_CHARGING" => Battery::Charging,
             _ => Battery::Unavailable(battery_error.unwrap_or_else(|| {
-                if status.is_empty() { "Nema podatka o bateriji".into() } else { status.to_string() }
+                if status.is_empty() {
+                    "Nema podatka o bateriji".into()
+                } else {
+                    status.to_string()
+                }
             })),
         }
     };
 
-    HeadsetStatus::Ready(Headset {
-        capabilities,
-        battery,
-    })
+    HeadsetStatus::Ready(Headset { capabilities, battery })
 }

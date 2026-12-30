@@ -32,13 +32,8 @@ pub const FEATURE_LEDS: u16 = 0x8070;
 pub type Allowed = &'static [(u16, &'static [u8])];
 
 /// Headset (G733): the only features this app talks to on it, any of their functions.
-const HEADSET_ALLOWED: Allowed = &[
-    (FEATURE_ROOT, &[]),
-    (FEATURE_EQUALIZER, &[]),
-    (FEATURE_SIDETONE, &[]),
-    (FEATURE_POWER, &[]),
-    (FEATURE_LEDS, &[]),
-];
+const HEADSET_ALLOWED: Allowed =
+    &[(FEATURE_ROOT, &[]), (FEATURE_EQUALIZER, &[]), (FEATURE_SIDETONE, &[]), (FEATURE_POWER, &[]), (FEATURE_LEDS, &[])];
 
 /// Software IDs that other programs use (kernel driver 0x01, libratbag 0x04): never ours, so a
 /// reply meant for them is never taken for ours.
@@ -49,10 +44,16 @@ pub enum HidppError {
     /// No answer within 1 s (headset off, out of range, or a wrong reply).
     Timeout,
     /// The device answered with an error report (byte 3 = 0xFF or 0x8F).
-    Device { report: u8, code: u8 },
+    Device {
+        report: u8,
+        code: u8,
+    },
     /// The receiver refused even the feature lookup (index 0): the headset behind it is not
     /// reachable. Seen on the real G733 receiver when the headset is off: 0xFF / 0x05.
-    Unreachable { report: u8, code: u8 },
+    Unreachable {
+        report: u8,
+        code: u8,
+    },
     /// The headset does not have this feature.
     FeatureMissing(u16),
     /// This app is not allowed to use this feature.
@@ -134,11 +135,7 @@ pub struct Hidraw {
 impl Hidraw {
     pub fn open(path: &Path) -> io::Result<Self> {
         use std::os::unix::fs::OpenOptionsExt;
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(path)?;
+        let file = std::fs::OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open(path)?;
         Ok(Hidraw { file, lock: None })
     }
 }
@@ -185,11 +182,7 @@ pub fn find_hidraw_in(sys: &Path, vendor: u16, product: u16) -> Vec<PathBuf> {
     for name in names {
         let uevent = sys.join(&name).join("device/uevent");
         let Ok(text) = std::fs::read_to_string(&uevent) else { continue };
-        let hit = text.lines().any(|l| {
-            l.strip_prefix("HID_ID=")
-                .map(|id| id.to_uppercase().ends_with(&want))
-                .unwrap_or(false)
-        });
+        let hit = text.lines().any(|l| l.strip_prefix("HID_ID=").map(|id| id.to_uppercase().ends_with(&want)).unwrap_or(false));
         if hit {
             out.push(PathBuf::from("/dev").join(&name));
         }
@@ -202,10 +195,7 @@ struct Swid(u64);
 
 impl Swid {
     fn new() -> Self {
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0x9E37_79B9)
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0x9E37_79B9)
             ^ (std::process::id() as u64).rotate_left(32);
         Swid(seed | 1)
     }

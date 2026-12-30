@@ -369,11 +369,7 @@ fn read_profile(bus: &dyn PropertyBus, profile_path: &str, p: &Props) -> Result<
     let mut buttons = Vec::new();
     for path in paths(p, "Buttons")? {
         let b = bus.get_all(&path, IFACE_BUTTON).map_err(err_text)?;
-        buttons.push(Button {
-            path: path.clone(),
-            index: u32_(&b, "Index")?,
-            mapping: decode_mapping(b.get("Mapping")),
-        });
+        buttons.push(Button { path: path.clone(), index: u32_(&b, "Index")?, mapping: decode_mapping(b.get("Mapping")) });
     }
     buttons.sort_by_key(|b| b.index);
 
@@ -455,10 +451,7 @@ fn paths(p: &Props, name: &str) -> Result<Vec<String>, String> {
 
 fn u32s(p: &Props, name: &str) -> Vec<u32> {
     match p.get(name) {
-        Some(PropValue::Array(items)) => items
-            .iter()
-            .filter_map(|v| if let PropValue::U32(x) = v { Some(*x) } else { None })
-            .collect(),
+        Some(PropValue::Array(items)) => items.iter().filter_map(|v| if let PropValue::U32(x) = v { Some(*x) } else { None }).collect(),
         _ => Vec::new(),
     }
 }
@@ -524,9 +517,7 @@ pub struct SystemBus {
 
 impl SystemBus {
     pub fn connect() -> Result<Self, BusError> {
-        zbus::blocking::Connection::system()
-            .map(|conn| SystemBus { conn })
-            .map_err(|e| BusError::NoBus(e.to_string()))
+        zbus::blocking::Connection::system().map(|conn| SystemBus { conn }).map_err(|e| BusError::NoBus(e.to_string()))
     }
 }
 
@@ -534,16 +525,9 @@ impl PropertyBus for SystemBus {
     fn get_all(&self, path: &str, iface: &str) -> Result<Props, BusError> {
         let reply = self
             .conn
-            .call_method(
-                Some(RATBAG_DEST),
-                path,
-                Some("org.freedesktop.DBus.Properties"),
-                "GetAll",
-                &(iface,),
-            )
+            .call_method(Some(RATBAG_DEST), path, Some("org.freedesktop.DBus.Properties"), "GetAll", &(iface,))
             .map_err(map_call_err)?;
-        let map: HashMap<String, zbus::zvariant::OwnedValue> =
-            reply.body().deserialize().map_err(|e| BusError::Call(e.to_string()))?;
+        let map: HashMap<String, zbus::zvariant::OwnedValue> = reply.body().deserialize().map_err(|e| BusError::Call(e.to_string()))?;
         Ok(map.into_iter().map(|(k, v)| (k, convert(&v))).collect())
     }
 }
@@ -626,9 +610,7 @@ fn to_value(v: &PropValue) -> Result<zbus::zvariant::Value<'static>, BusError> {
             }
             Value::from(pairs)
         }
-        PropValue::Path(_) | PropValue::Other(_) => {
-            return Err(BusError::Call("vrijednost se ne može zapisati".into()))
-        }
+        PropValue::Path(_) | PropValue::Other(_) => return Err(BusError::Call("vrijednost se ne može zapisati".into())),
     })
 }
 
@@ -636,22 +618,13 @@ impl RatbagBus for SystemBus {
     fn set_property(&self, path: &str, iface: &str, name: &str, value: PropValue) -> Result<(), BusError> {
         let v = to_value(&value)?;
         self.conn
-            .call_method(
-                Some(RATBAG_DEST),
-                path,
-                Some("org.freedesktop.DBus.Properties"),
-                "Set",
-                &(iface, name, v),
-            )
+            .call_method(Some(RATBAG_DEST), path, Some("org.freedesktop.DBus.Properties"), "Set", &(iface, name, v))
             .map(|_| ())
             .map_err(map_call_err)
     }
 
     fn call_u32(&self, path: &str, iface: &str, method: &str) -> Result<u32, BusError> {
-        let reply = self
-            .conn
-            .call_method(Some(RATBAG_DEST), path, Some(iface), method, &())
-            .map_err(map_call_err)?;
+        let reply = self.conn.call_method(Some(RATBAG_DEST), path, Some(iface), method, &()).map_err(map_call_err)?;
         reply.body().deserialize::<u32>().map_err(|e| BusError::Call(e.to_string()))
     }
 }

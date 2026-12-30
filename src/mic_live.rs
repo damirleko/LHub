@@ -315,9 +315,7 @@ mod tests {
                     let head = if f.gone { String::new() } else { format!("2\t{SOURCE}\tx\n") };
                     said(format!("1\talsa_input.pci.analog\tx\n{head}3\t{}\tx\n", mic::NODE_NAME))
                 }
-                ("pactl", ["get-default-source"]) => {
-                    said(if f.default_clean { mic::NODE_NAME.into() } else { SOURCE.into() })
-                }
+                ("pactl", ["get-default-source"]) => said(if f.default_clean { mic::NODE_NAME.into() } else { SOURCE.into() }),
                 ("env", ["LC_ALL=C", "pactl", "get-source-mute", name]) => {
                     said(format!("Mute: {}\n", if f.muted.iter().any(|m| m == name) { "yes" } else { "no" }))
                 }

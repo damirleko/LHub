@@ -10,10 +10,10 @@ use crate::svg::{self, set_tip};
 use crate::view::{self, set_class};
 use crate::Ui;
 
-use super::requests::page_seen;
 use super::current;
 #[cfg(not(test))]
 use super::demo;
+use super::requests::page_seen;
 
 /// Tile widths around the drawing (px) and the drawing's smallest and largest scale.
 const RIGHT_W: f64 = 240.0;
