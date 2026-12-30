@@ -33,6 +33,34 @@ pub(super) struct LightCtl {
     bright_row: gtk::Box,
 }
 
+/// A click on a zone's circle picks it; on the picked one it opens its colour.
+fn zone_clicked(ui: &Rc<Ui>, b: &gtk::Button, pi: u32, li: u32) {
+    if LED.with(|l| l.get()) == li {
+        // The picked zone again: straight to the colour picker (when its effect has a colour).
+        let led = shown(ui).and_then(|p| p.led(li).cloned());
+        match led {
+            Some(l) if edit::led_shows_color(l.mode) => {
+                let u2 = ui.clone();
+                let title = format!("Boja: {}", labels::g502_led_name(li));
+                view::pick_color(b, &title, l.color, move |rgb| {
+                    with_edit(&u2, |m| {
+                        if let Some(x) = m.profile_mut(pi).and_then(|p| p.led_mut(li)) {
+                            x.color = rgb;
+                        }
+                    });
+                    refresh(&u2);
+                });
+                return;
+            }
+            _ => LED_OPEN.with(|o| o.set(!o.get())),
+        }
+    } else {
+        LED.with(|l| l.set(li));
+        LED_OPEN.with(|o| o.set(true));
+    }
+    refresh(ui);
+}
+
 /// The two zone circles, the four effects of the picked zone, and its colour and brightness.
 pub(super) fn build_light(ui: &Rc<Ui>, p: &Profile, wide: bool) -> (gtk::Box, Option<LightCtl>) {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -73,32 +101,7 @@ pub(super) fn build_light(ui: &Rc<Ui>, p: &Profile, wide: bool) -> (gtk::Box, Op
         b.add_css_class("pcircle");
         view::key(&b, &format!("led-zone-{li}"));
         let u = ui.clone();
-        b.connect_clicked(move |b| {
-            if LED.with(|l| l.get()) == li {
-                // The picked zone again: straight to the colour picker (when its effect has a colour).
-                let led = shown(&u).and_then(|p| p.led(li).cloned());
-                match led {
-                    Some(l) if edit::led_shows_color(l.mode) => {
-                        let u2 = u.clone();
-                        let title = format!("Boja: {}", labels::g502_led_name(li));
-                        view::pick_color(b, &title, l.color, move |rgb| {
-                            with_edit(&u2, |m| {
-                                if let Some(x) = m.profile_mut(pi).and_then(|p| p.led_mut(li)) {
-                                    x.color = rgb;
-                                }
-                            });
-                            refresh(&u2);
-                        });
-                        return;
-                    }
-                    _ => LED_OPEN.with(|o| o.set(!o.get())),
-                }
-            } else {
-                LED.with(|l| l.set(li));
-                LED_OPEN.with(|o| o.set(true));
-            }
-            refresh(&u);
-        });
+        b.connect_clicked(move |b| zone_clicked(&u, b, pi, li));
         zbox.append(&b);
         zones.push((li, b, d));
     }
