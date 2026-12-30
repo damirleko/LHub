@@ -240,7 +240,7 @@ impl HidTransport for FakeG733 {
             return Ok(());
         }
         // A notification that has nothing to do with the request comes first sometimes.
-        if self.sent.len() % 3 == 0 {
+        if self.sent.len().is_multiple_of(3) {
             let mut n = vec![0x11, 0xFF, 0x03, 0x00];
             n.resize(20, 0);
             self.replies.push_back(n);

@@ -1,4 +1,4 @@
-//! The "Slušalice" tab (step 4f look, izgled/slusalice.png): the G733 drawing in its lighting
+//! The "Slušalice" tab (izgled/slusalice.png): the G733 drawing in its lighting
 //! colours, tiles for the upper and lower LEDs and auto power-off on the right, the sidetone at the
 //! microphone, the equalizer presets and the 10-band equalizer below. Battery from
 //! headsetcontrol, everything else over HID++ 2.0. "Čisti mikrofon" under the sidetone is a
@@ -157,10 +157,7 @@ fn read_now() -> (HeadsetStatus, Result<G733State, ReadError>) {
         f.sidetone = 20;
         let mut h = lhub::hidpp::Hidpp::new(f);
         let battery = HeadsetStatus::Ready(hc::Headset {
-            device: "demo".into(),
-            product: "G733".into(),
             capabilities: vec![],
-            readable: vec![],
             battery: Battery::Level { percent: 64, charging: false },
         });
         return (battery, g733::read_state(&mut h));
@@ -353,7 +350,7 @@ thread_local! {
     /// The lasting parts of the page that tests look at.
     static PARTS: RefCell<Option<Parts>> = const { RefCell::new(None) };
     /// Colour shown by each zone's colour circle (tests).
-    static PICKERS: RefCell<Vec<(u8, Rc<RefCell<(art::Look, (u8, u8, u8))>>)>> = const { RefCell::new(Vec::new()) };
+    static PICKERS: RefCell<Vec<(u8, view::CircleState)>> = const { RefCell::new(Vec::new()) };
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
@@ -429,16 +426,6 @@ fn effect_options(z: &g733::Zone, cur: u16) -> Vec<u16> {
         options.insert(0, cur);
     }
     options
-}
-
-fn effect_icon(e: u16) -> Option<&'static str> {
-    Some(match e {
-        EFFECT_OFF => "off",
-        EFFECT_STATIC => "sun",
-        EFFECT_BREATHE => "wave",
-        EFFECT_CYCLE => "cyc",
-        _ => return None,
-    })
 }
 
 fn shape(ui: &Ui, s: &G733State) -> String {
@@ -705,7 +692,7 @@ fn set_insensitive_controls(w: &gtk::Widget) {
     if w.widget_name() == CLEAN_MIC {
         return;
     }
-    if w.is::<gtk::Button>() || w.is::<gtk::Scale>() || w.is::<gtk::ColorDialogButton>() {
+    if w.is::<gtk::Button>() || w.is::<gtk::Scale>() {
         w.set_sensitive(false);
         return;
     }
@@ -1033,7 +1020,7 @@ fn light_tile(ui: &Rc<Ui>, s: &G733State, z: &g733::Zone, up: &mut Vec<Updater>)
     for e in &options {
         let e = *e;
         let tip = format!("{name}: {}", g733::effect_name(e));
-        let b = match effect_icon(e) {
+        let b = match confirm::known_effect_icon(e) {
             Some(i) => svg::icon_button(i, 22, &tip),
             None => {
                 let b = gtk::Button::with_label(&g733::effect_name(e));

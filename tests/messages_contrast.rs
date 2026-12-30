@@ -1,4 +1,4 @@
-//! Punctuation of the success message and the contrast of the "isključena" label.
+//! Punctuation of the success message and the contrast of a switched-off button.
 
 use lhub::labels;
 
@@ -35,18 +35,21 @@ fn ratio(a: [f64; 3], b: [f64; 3]) -> f64 {
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
-/// The tile: style.css `.shell` rgba(16,21,29,0.91), `.card` white 0.05, switched-off tile
-/// white 0.03; text #B4B4AE. Worst case: a white desktop behind the translucent window.
+/// The tile: style.css `.shell` rgba(16,21,29,0.91), `.card` white 0.05, switched-off button
+/// white 0.05; text #B4B4AE. Worst case: a white desktop behind the translucent window.
 #[test]
 fn switched_off_label_has_enough_contrast() {
     let css = include_str!("../src/style.css");
-    assert!(css.contains("button.chip.off .tilesmall { opacity: 1; color: #B4B4AE; }"));
-    assert!(css.contains(".chip.off { color: #B4B4AE; }"));
+    assert!(css.contains(
+        ".shell button.chip:disabled,\n.shell dropdown:disabled > button { color: #B4B4AE; background: rgba(255, 255, 255, 0.05); }"
+    ));
+    // The theme must not fade the text on top of that.
+    assert!(css.contains(".shell dropdown:disabled > button { filter: none; opacity: 1; }"));
     let text = [180.0, 180.0, 174.0];
     for desktop in [[255.0; 3], [0.0; 3]] {
         let shell = over([16.0, 21.0, 29.0], 0.91, desktop);
         let card = over([255.0; 3], 0.05, shell);
-        let tile = over([255.0; 3], 0.03, card);
+        let tile = over([255.0; 3], 0.05, card);
         let r = ratio(text, tile);
         assert!(r >= 4.5, "contrast {r:.2} on {desktop:?}");
     }

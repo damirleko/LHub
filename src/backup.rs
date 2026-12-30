@@ -75,21 +75,7 @@ pub fn ensure_first_copy(dir: &Path, mouse: &Mouse) -> Result<(PathBuf, bool), S
         mouse: mouse.clone(),
     };
     let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
-    let tmp = dir.join(format!(".{FIRST_COPY}.{}.tmp", std::process::id()));
-    let write = || -> std::io::Result<()> {
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-        Ok(())
-    };
-    if let Err(e) = write() {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("Kopija se ne može zapisati u {}: {e}", dir.display()));
-    }
-    // hard_link fails if the target exists, so a first copy is never overwritten.
-    let linked = fs::hard_link(&tmp, &path);
-    let _ = fs::remove_file(&tmp);
-    match linked {
+    match create_once(dir, FIRST_COPY, &text)? {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             // Someone else created it in the meantime: keep theirs, but it must be readable.
@@ -110,6 +96,13 @@ pub fn ensure_first_copy(dir: &Path, mouse: &Mouse) -> Result<(PathBuf, bool), S
 pub fn write_once(dir: &Path, name: &str, text: &str) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| format!("Mapa {} se ne može napraviti: {e}", dir.display()))?;
     let path = dir.join(name);
+    create_once(dir, name, text)?.map_err(|e| format!("Kopija se ne može spremiti kao {}: {e}", path.display()))
+}
+
+/// Writes `text` to a temporary file in `dir`, then gives it the name `name` with a hard link,
+/// which fails if that name exists, so an existing copy is never replaced. The outer error is a
+/// failed write, the inner result is the link's.
+fn create_once(dir: &Path, name: &str, text: &str) -> Result<std::io::Result<()>, String> {
     let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
     let write = || -> std::io::Result<()> {
         let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
@@ -121,8 +114,7 @@ pub fn write_once(dir: &Path, name: &str, text: &str) -> Result<(), String> {
         let _ = fs::remove_file(&tmp);
         return Err(format!("Kopija se ne može zapisati u {}: {e}", dir.display()));
     }
-    // hard_link fails if the target exists, so an existing copy is never replaced.
-    let linked = fs::hard_link(&tmp, &path);
+    let linked = fs::hard_link(&tmp, dir.join(name));
     let _ = fs::remove_file(&tmp);
-    linked.map_err(|e| format!("Kopija se ne može spremiti kao {}: {e}", path.display()))
+    Ok(linked)
 }

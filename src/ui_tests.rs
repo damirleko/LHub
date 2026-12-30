@@ -662,10 +662,7 @@ fn save_only_after_light_change() {
 fn headset_off_is_grey_and_disabled() {
     let ui = new_ui("slusalice");
     *ui.headset.borrow_mut() = Some(HeadsetStatus::Ready(Headset {
-        device: "test".into(),
-        product: "G733".into(),
         capabilities: vec![],
-        readable: vec![],
         battery: Battery::Level { percent: 77, charging: false },
     }));
     *ui.g733.borrow_mut() = Some(Ok(fake_state()));
@@ -1491,10 +1488,7 @@ fn headset_window() -> (adw::ApplicationWindow, Rc<Ui>) {
 
 fn with_battery(percent: u8) -> HeadsetStatus {
     HeadsetStatus::Ready(Headset {
-        device: "test".into(),
-        product: "G733".into(),
         capabilities: vec![],
-        readable: vec![],
         battery: Battery::Level { percent, charging: false },
     })
 }

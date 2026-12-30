@@ -13,10 +13,7 @@ use common::new_temp_dir;
 
 fn status(battery: Battery) -> HeadsetStatus {
     HeadsetStatus::Ready(Headset {
-        device: "test".into(),
-        product: "G733".into(),
         capabilities: vec!["battery".into()],
-        readable: vec![],
         battery,
     })
 }
